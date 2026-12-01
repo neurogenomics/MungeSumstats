@@ -79,11 +79,10 @@ load_ref_genome_data <- function(snps,
       #SNP_LOC_DATA <- SNP_LOC_DATA[[chr_filt]]
     }
     tm <- system.time({
-        gr_rsids <- BSgenome::snpsById(
+        gr_rsids <- snps_by_id(
             x = SNP_LOC_DATA,
-            id = snps,
-            genome = genome,
-            ifnotfound = "drop"
+            ids = snps,
+            genome = genome
         )
     }) 
     messager("BSgenome::snpsById done in",round(tm[[3]]),"seconds.")
@@ -93,4 +92,75 @@ load_ref_genome_data <- function(snps,
     data.table::setorder(rsids, SNP)
     data.table::setkey(rsids, SNP)
     return(rsids)
+}
+
+
+#' Look up SNPs by rsID, as BSgenome::snpsById(ifnotfound = "drop")
+#'
+#' Returns exactly what \code{BSgenome::snpsById(x, ids, genome = genome,
+#' ifnotfound = "drop")} returns. BSgenome locates the ids with
+#' \code{match(ids, table)} for each of the SNPlocs package's rowid tables,
+#' which builds a hash table of every rsID in dbSNP (hundreds of millions)
+#' on each call. Here each table is matched against the ids instead,
+#' \code{match(table, ids)}, so only the ids are hashed and each table is
+#' scanned once. Any other kind of \code{x}, or a BSgenome without the
+#' helpers this relies on, goes through \code{BSgenome::snpsById}.
+#' @param x A SNPlocs object.
+#' @param ids Character vector of rsIDs.
+#' @param genome BSgenome object used to infer the reference alleles.
+#' @return GPos object, as \code{BSgenome::snpsById}.
+#' @noRd
+snps_by_id <- function(x, ids, genome) {
+    ns <- asNamespace("BSgenome")
+    helpers <- c("ids2rowids", "get_rowids_env", ".as_GPos")
+    helpers <- lapply(stats::setNames(helpers, helpers), function(h)
+        get0(h, envir = ns, mode = "function", inherits = FALSE))
+    if (!methods::is(x, "ODLT_SNPlocs") ||
+        any(vapply(helpers, is.null, logical(1)))) {
+        return(BSgenome::snpsById(x = x, ids = ids, genome = genome,
+                                  ifnotfound = "drop"))
+    }
+    user_rowids <- helpers$ids2rowids(ids)
+    genome <- BSgenome::getBSgenome(genome)
+    GenomeInfoDb::seqlevelsStyle(genome) <- "NCBI"
+    rowids_env <- helpers$get_rowids_env(x@snp_table)
+    keys <- ls(rowids_env, sorted = TRUE)
+    if (length(keys) == 0L)
+        stop("BSgenome internal error: data contains no SNP ids")
+    rowidx <- lookup_rowids_inverted(user_rowids, rowids_env, keys)
+    found <- !is.na(rowidx)
+    df <- BSgenome::getRowsFromOnDiskLongTable(x@snp_table, rowidx[found],
+                                               with.rowids = FALSE)
+    df$rowids <- ids[found]
+    x_seqinfo <- GenomeInfoDb::seqinfo(BSgenome::spatialIndex(x@snp_table))
+    helpers$.as_GPos(df, x_seqinfo, drop.rs.prefix = TRUE, genome = genome)
+}
+
+# Same result as BSgenome's lookup_rowids(rowids, rowids_env): for each id,
+# the sum over the rowid tables (taken in 'keys' order) of its position in
+# that table plus the length of the tables before it, NA when it is in none.
+lookup_rowids_inverted <- function(rowids, rowids_env, keys) {
+    uniq <- unique(rowids)
+    # match() coerces integer tables to double when the ids are double;
+    # whole ids within the integer range are matched as integers, which
+    # finds the same entries, and no other id can equal an integer.
+    is_int <- !is.na(uniq) & uniq == trunc(uniq) &
+        abs(uniq) <= .Machine$integer.max
+    uniq_int <- rep(NA_integer_, length(uniq))
+    uniq_int[is_int] <- as.integer(uniq[is_int])
+    ans <- integer(length(uniq))
+    offset <- 0L
+    for (k in keys) {
+        table <- rowids_env[[k]]
+        m <- if (is.integer(table)) {
+            match(table, uniq_int, incomparables = NA)
+        } else {
+            match(table, uniq)
+        }
+        hit <- which(!is.na(m))
+        ans[m[hit]] <- ans[m[hit]] + (hit + offset)
+        offset <- offset + length(table)
+    }
+    ans[ans == 0L] <- NA_integer_
+    ans[match(rowids, uniq)]
 }
