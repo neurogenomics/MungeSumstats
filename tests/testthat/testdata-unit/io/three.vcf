@@ -1,0 +1,14 @@
+##fileformat=VCFv4.2
+##FILTER=<ID=PASS,Description="All filters passed">
+##FORMAT=<ID=AF,Number=A,Type=Float,Description="Alternate allele frequency in the association study">
+##FORMAT=<ID=ES,Number=A,Type=Float,Description="Effect size estimate relative to the alternative allele">
+##FORMAT=<ID=ID,Number=1,Type=String,Description="Study variant identifier">
+##FORMAT=<ID=LP,Number=A,Type=Float,Description="-log10 p-value for effect estimate">
+##FORMAT=<ID=SE,Number=A,Type=Float,Description="Standard error of effect size estimate">
+##INFO=<ID=AF,Number=A,Type=Float,Description="Allele Frequency">
+##contig=<ID=1,length=249250621>
+##contig=<ID=2,length=243199373>
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	TRAIT1
+1	1000	rs10	A	G	.	PASS	AF=0.1	ES:SE:LP:AF:ID	0.1:0.01:2:0.1:rs10
+1	2000	rs20	C	T	.	PASS	AF=0.2	ES:SE:LP:AF:ID	-0.2:0.02:3:0.2:rs20
+2	3000	rs30	G	A	.	PASS	AF=0.3	ES:SE:LP:AF:ID	0.3:0.03:4:0.3:rs30

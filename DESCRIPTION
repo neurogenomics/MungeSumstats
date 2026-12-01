@@ -72,6 +72,7 @@ Suggests:
     MatrixGenerics,
     badger,
     BiocParallel,
-    GenomicFiles
+    GenomicFiles,
+    withr
 Config/testthat/edition: 3
 VignetteBuilder: knitr
