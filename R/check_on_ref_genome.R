@@ -45,6 +45,7 @@ check_on_ref_genome <-function(sumstats_dt,
                     dbSNP_tarball = dbSNP_tarball
                 )
             }
+            rsids_cols <- names(rsids)
             # ensure rsids is up-to-date with filtered sumstats_dt
             rsids <- rsids[sumstats_dt, ,nomatch = NULL,on="SNP"]
             #remove dups caused by indels non bi-alllelic SNPs
@@ -166,13 +167,24 @@ check_on_ref_genome <-function(sumstats_dt,
                             data.table::rbindlist(
                                     list(sumstats_dt, indel_dt))
                 }
-                #update rsid again since new SNP IDs
-                rsids <- load_ref_genome_data(
-                        snps = data.table::copy(sumstats_dt$SNP),
-                        ref_genome = ref_genome,
-                        dbSNP=dbSNP,
-                        dbSNP_tarball = dbSNP_tarball
-                )
+                #update rsid again since new SNP IDs: rsids already holds
+                #the reference row of every ID it shares with sumstats_dt,
+                #so look up only the IDs it lacks
+                rsids <- rsids[, rsids_cols, with = FALSE]
+                new_snps <- unique(sumstats_dt$SNP)
+                new_snps <- new_snps[!new_snps %in% rsids$SNP]
+                if (length(new_snps) > 0) {
+                    new_rsids <- load_ref_genome_data(
+                            snps = new_snps,
+                            ref_genome = ref_genome,
+                            dbSNP=dbSNP,
+                            dbSNP_tarball = dbSNP_tarball
+                    )
+                    rsids <- data.table::rbindlist(list(rsids, new_rsids),
+                                                   use.names = TRUE)
+                }
+                data.table::setorder(rsids, SNP)
+                data.table::setkey(rsids, SNP)
             }
             #join back indels
             sumstats_dt <-
