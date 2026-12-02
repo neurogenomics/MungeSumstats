@@ -41,12 +41,7 @@ load_ref_genome_data <- function(snps,
     )
     # Get correct ref genome
     message("Loading reference genome data.")
-    if (toupper(ref_genome) == "GRCH37") {
-        genome <-
-            BSgenome.Hsapiens.1000genomes.hs37d5::BSgenome.Hsapiens.1000genomes.hs37d5
-    } else { # =="GRCH38"
-        genome <- BSgenome.Hsapiens.NCBI.GRCh38::BSgenome.Hsapiens.NCBI.GRCh38
-    }
+    genome <- ref_genome_bsgenome(ref_genome)
 
     #snps can contain odd characters, need to sort these
     #so the snp should be all numeric or should start with rs and then be 
@@ -189,4 +184,14 @@ prefill_rowids_cache <- function(odlt) {
     names(tables) <- sub("\\.rds$", "", basename(paths))
     for (k in names(tables)) assign(k, tables[[k]], envir = env)
     invisible()
+}
+
+# The BSgenome object whose sequence gives the reference alleles of
+# 'ref_genome' (GRCh37 or GRCh38).
+ref_genome_bsgenome <- function(ref_genome) {
+    if (toupper(ref_genome) == "GRCH37") {
+        BSgenome.Hsapiens.1000genomes.hs37d5::BSgenome.Hsapiens.1000genomes.hs37d5
+    } else { # =="GRCH38"
+        BSgenome.Hsapiens.NCBI.GRCh38::BSgenome.Hsapiens.NCBI.GRCh38
+    }
 }

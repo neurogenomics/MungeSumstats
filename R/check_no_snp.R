@@ -3,8 +3,13 @@
 #' @inheritParams format_sumstats
 #' @param log_files list of log file locations
 #' @param verbose should messages be printed. Default it TRUE.
+#' @param return_ref Internal: if TRUE, the reference SNPs found by position
+#' are also returned, as \code{ref_snps}, with their reference and
+#' alternative alleles, so a caller can reuse them. Default FALSE.
 #' @return list containing sumstats_dt, the modified summary statistics data
-#' table object and the log files list
+#' table object and the log files list (and \code{ref_snps}, a data.table of
+#' \code{BSgenome::snpsByOverlaps} as \code{load_ref_genome_data} builds it
+#' but with column \code{RefSNP_id}, or NULL, when \code{return_ref} is TRUE)
 #' @keywords internal
 #' @importFrom data.table setDT
 #' @importFrom data.table setkeyv
@@ -16,7 +21,8 @@
 check_no_snp <- function(sumstats_dt, path, ref_genome, snp_ids_are_rs_ids, 
                          indels, imputation_ind, log_folder_ind, check_save_out,
                          tabix_index, nThread, log_files, dbSNP,
-                         dbSNP_tarball = NULL,msg = NULL,verbose = TRUE) {
+                         dbSNP_tarball = NULL,msg = NULL,verbose = TRUE,
+                         return_ref = FALSE) {
     SNP <- CHR <- i.RefSNP_id <- IMPUTATION_SNP <- BP <- A1 <- A2 <- NULL
     # If CHR and BP are present BUT not SNP then need 
     # to find the relevant SNP ids
@@ -56,6 +62,7 @@ check_no_snp <- function(sumstats_dt, path, ref_genome, snp_ids_are_rs_ids,
                 gr_snp <- gr_snp[!(nchar(A1)>1 | nchar(A2)>1),]
             }
         }
+        ref_snps <- NULL
         incl_cols <- c("CHR", "BP")
         gr_snp <- gr_snp[complete.cases(gr_snp[, incl_cols, with = FALSE])]
         #could be 0 with indels, causes error
@@ -67,9 +74,22 @@ check_no_snp <- function(sumstats_dt, path, ref_genome, snp_ids_are_rs_ids,
                     start.field = "BP",
                     end.field = "BP"
                 )
-            gr_rsids <-
-                BSgenome::snpsByOverlaps(SNP_LOC_DATA, ranges = gr_snp)
+            if (isTRUE(return_ref)) {
+                # with the alleles load_ref_genome_data infers, so the
+                # caller can reuse these rows in place of a snpsById lookup
+                gr_rsids <-
+                    BSgenome::snpsByOverlaps(SNP_LOC_DATA, ranges = gr_snp,
+                        genome = ref_genome_bsgenome(ref_genome))
+            } else {
+                gr_rsids <-
+                    BSgenome::snpsByOverlaps(SNP_LOC_DATA, ranges = gr_snp)
+            }
             rsids <- data.table::setDT(data.frame(gr_rsids))
+            if (isTRUE(return_ref)) {
+                # a deep copy: rsids shares its column vectors with
+                # gr_rsids, and setkeyv below reorders them in place
+                ref_snps <- data.table::copy(rsids)
+            }
         }
         else{
             #just add fake rsids so no match found
@@ -124,6 +144,11 @@ check_no_snp <- function(sumstats_dt, path, ref_genome, snp_ids_are_rs_ids,
         # if user specifies add a column to notify of the imputation
         if (imputation_ind) {
             sumstats_dt[, IMPUTATION_SNP := TRUE]
+        }
+        if (isTRUE(return_ref)) {
+            return(list("sumstats_dt" = sumstats_dt,
+                        "log_files" = log_files,
+                        "ref_snps" = ref_snps))
         }
         return(list("sumstats_dt" = sumstats_dt,
                     "log_files" = log_files))

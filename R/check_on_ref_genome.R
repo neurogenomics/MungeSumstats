@@ -94,6 +94,8 @@ check_on_ref_genome <-function(sumstats_dt,
             num_bad_ids <- length(sumstats_dt$SNP)-length(rsids$SNP)
             # check for SNPs not on ref genome
             if (num_bad_ids > 0) {
+                # reference rows check_no_snp found by position, if any
+                ref_snps <- NULL
                 msg <- paste0(
                     formatC(num_bad_ids, big.mark = ","),
                     " SNPs are not on the reference genome.",
@@ -119,8 +121,10 @@ check_on_ref_genome <-function(sumstats_dt,
                             log_files = log_files,
                             dbSNP = dbSNP,
                             dbSNP_tarball = dbSNP_tarball,
-                            verbose = FALSE
+                            verbose = FALSE,
+                            return_ref = TRUE
                         )
+                    ref_snps <- corrected_snp$ref_snps
                     log_files <- corrected_snp$log_files
                     corrected_snp <- corrected_snp$sumstats_dt
                     # make sure columns in correct order
@@ -181,6 +185,24 @@ check_on_ref_genome <-function(sumstats_dt,
                 rsids <- rsids[, rsids_cols, with = FALSE]
                 new_snps <- unique(sumstats_dt$SNP)
                 new_snps <- new_snps[!new_snps %in% rsids$SNP]
+                # (only when ref_snps has rsids' columns, as it does when
+                # rsids came from load_ref_genome_data)
+                if (length(new_snps) > 0 && !is.null(ref_snps) &&
+                    setequal(sub("^RefSNP_id$", "SNP", names(ref_snps)),
+                             rsids_cols)) {
+                    # every ID check_no_snp wrote came from ref_snps, the
+                    # same dbSNP rows snpsById would return for those IDs:
+                    # take them from there and look up only the rest
+                    found <- ref_snps$RefSNP_id %in% new_snps
+                    if (any(found)) {
+                        new_rsids <- ref_snps[found]
+                        data.table::setnames(new_rsids, "RefSNP_id", "SNP")
+                        new_rsids <- unique(new_rsids, by = "SNP")
+                        rsids <- data.table::rbindlist(
+                            list(rsids, new_rsids), use.names = TRUE)
+                        new_snps <- new_snps[!new_snps %in% new_rsids$SNP]
+                    }
+                }
                 if (length(new_snps) > 0) {
                     new_rsids <- load_ref_genome_data(
                             snps = new_snps,
