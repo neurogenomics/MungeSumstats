@@ -18,6 +18,7 @@
 #' @importFrom data.table copy
 #' @importFrom data.table rbindlist
 #' @importFrom data.table setcolorder
+#' @importFrom data.table %chin%
 check_on_ref_genome <-function(sumstats_dt, 
                                path, 
                                ref_genome, 
@@ -46,8 +47,10 @@ check_on_ref_genome <-function(sumstats_dt,
                 )
             }
             rsids_cols <- names(rsids)
-            # ensure rsids is up-to-date with filtered sumstats_dt
-            rsids <- rsids[sumstats_dt, ,nomatch = NULL,on="SNP"]
+            # ensure rsids is up-to-date with filtered sumstats_dt:
+            # keep the rows whose SNP is in sumstats_dt, first per SNP
+            rsids_in <- rsids
+            rsids <- rsids[rsids$SNP %chin% sumstats_dt$SNP]
             #remove dups caused by indels non bi-alllelic SNPs
             rsids <-unique(rsids,by="SNP")
             data.table::setkey(rsids, SNP)
@@ -55,17 +58,21 @@ check_on_ref_genome <-function(sumstats_dt,
             # genome as they won't be there
             if(indels){
                 data.table::setkey(sumstats_dt, SNP)
-                #make copy, check if not pres in ref first
-                indel_dt <-
-                        data.table::copy(sumstats_dt[!unique(rsids$SNP),])
+                # which rows' SNP is on the reference: one membership test
+                # reused for every split below
+                on_ref <- sumstats_dt$SNP %chin% rsids$SNP
+                #check if not pres in ref first
+                indel_dt <- sumstats_dt[!on_ref]
                 #also check >1 character in A1 A2, use this to define indel
                 indel_dt <- indel_dt[(nchar(A1)>1 | nchar(A2)>1),]
                 if(nrow(indel_dt)>0){
                         #remove indels from sumstats for now - by row not
                         #by ID so SNVs sharing an ID with an indel are kept
-                        sumstats_dt <- sumstats_dt[
-                                !(!SNP %in% rsids$SNP &
-                                          (nchar(A1)>1 | nchar(A2)>1)), ]
+                        keep_rows <- !(!on_ref &
+                                (nchar(sumstats_dt$A1)>1 |
+                                     nchar(sumstats_dt$A2)>1))
+                        sumstats_dt <- sumstats_dt[keep_rows]
+                        on_ref <- on_ref[keep_rows]
                         msg <- paste0("Found ",
                                         formatC(nrow(indel_dt),big.mark = ","),
                                         " Indels. These won't",
@@ -80,6 +87,7 @@ check_on_ref_genome <-function(sumstats_dt,
             }else{
                     # join using SNP
                     data.table::setkey(sumstats_dt, SNP)
+                    on_ref <- sumstats_dt$SNP %chin% rsids$SNP
                     indel_dt <- data.table::data.table()
             }
             #indels already removed from sumstats_dt above
@@ -94,7 +102,7 @@ check_on_ref_genome <-function(sumstats_dt,
                 message(msg)
                 # if the dataset has CHR & BP, try impute the correct ones
                 if (sum(c("CHR", "BP") %in% col_headers) == 2) {
-                    bad_snp <- sumstats_dt[!rsids$SNP, ]
+                    bad_snp <- sumstats_dt[!on_ref]
                     # remove snp column and pass to function to impute snp
                     bad_snp <- bad_snp[, SNP := NULL]
                     corrected_snp <-
@@ -129,7 +137,7 @@ check_on_ref_genome <-function(sumstats_dt,
                     }
                     sumstats_dt <-
                         data.table::rbindlist(
-                            list(sumstats_dt[rsids$SNP, ], corrected_snp))
+                            list(sumstats_dt[on_ref], corrected_snp))
                 } else {
                     msg <- paste0(
                         formatC(num_bad_ids, big.mark = ","),
@@ -145,7 +153,7 @@ check_on_ref_genome <-function(sumstats_dt,
                         name <- get_unique_name_log_file(name = name,
                                                          log_files = log_files)
                         write_sumstats(
-                            sumstats_dt = sumstats_dt[!rsids$SNP, ],
+                            sumstats_dt = sumstats_dt[!on_ref],
                             save_path =
                                 paste0(
                                     check_save_out$log_folder,
@@ -161,7 +169,7 @@ check_on_ref_genome <-function(sumstats_dt,
                             paste0(check_save_out$log_folder, "/",
                                    name, check_save_out$extension)
                     }
-                    sumstats_dt <- sumstats_dt[rsids$SNP, ,on="SNP"]
+                    sumstats_dt <- sumstats_dt[on_ref]
                     #join back indels
                     sumstats_dt <-
                             data.table::rbindlist(
@@ -184,6 +192,12 @@ check_on_ref_genome <-function(sumstats_dt,
                                                    use.names = TRUE)
                 }
                 data.table::setorder(rsids, SNP)
+                data.table::setkey(rsids, SNP)
+            } else {
+                # every row is on the reference: return rsids as the
+                # join with sumstats_dt shapes it (with its columns)
+                rsids <- rsids_in[sumstats_dt, ,nomatch = NULL,on="SNP"]
+                rsids <-unique(rsids,by="SNP")
                 data.table::setkey(rsids, SNP)
             }
             #join back indels
