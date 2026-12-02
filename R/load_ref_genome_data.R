@@ -123,6 +123,7 @@ snps_by_id <- function(x, ids, genome) {
     user_rowids <- helpers$ids2rowids(ids)
     genome <- BSgenome::getBSgenome(genome)
     GenomeInfoDb::seqlevelsStyle(genome) <- "NCBI"
+    prefill_rowids_cache(x@snp_table)
     rowids_env <- helpers$get_rowids_env(x@snp_table)
     keys <- ls(rowids_env, sorted = TRUE)
     if (length(keys) == 0L)
@@ -163,4 +164,29 @@ lookup_rowids_inverted <- function(rowids, rowids_env, keys) {
     }
     ans[ans == 0L] <- NA_integer_
     ans[match(rowids, uniq)]
+}
+
+# Load the SNPlocs rowid tables into the object's rowids cache, as BSgenome's
+# get_rowids_env does on first access, but without its anyDuplicated() check
+# of each table: that check hashes every rsID in dbSNP to validate package
+# data that never changes. The tables are read from the same files, stored
+# under the same names in the same environment, and their total length is
+# still checked against the table's row count; get_rowids_env then finds the
+# cache filled and uses it. If anything here is not as expected, the cache is
+# left as it was and get_rowids_env loads it the usual way.
+prefill_rowids_cache <- function(odlt) {
+    env <- tryCatch(odlt@.rowids_cache, error = function(e) NULL)
+    if (!is.environment(env) || length(ls(env)) != 0L) return(invisible())
+    dirpath <- tryCatch(odlt@dirpath, error = function(e) NA_character_)
+    if (length(dirpath) != 1L || is.na(dirpath)) return(invisible())
+    paths <- dir(dirpath, pattern = "rowids[1-9]?\\.rds", full.names = TRUE)
+    if (length(paths) == 0L) return(invisible())
+    tables <- lapply(paths, readRDS)
+    ok <- all(vapply(tables, function(t) is.numeric(t) && !anyNA(t),
+                     logical(1))) &&
+        sum(as.numeric(lengths(tables))) == as.numeric(nrow(odlt))
+    if (!ok) return(invisible())
+    names(tables) <- sub("\\.rds$", "", basename(paths))
+    for (k in names(tables)) assign(k, tables[[k]], envir = env)
+    invisible()
 }
