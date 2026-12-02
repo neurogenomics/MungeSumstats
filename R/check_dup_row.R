@@ -25,7 +25,11 @@ check_dup_row <- function(sumstats_dt,
     dup_cols <- c("SNP","CHR","BP","A1","A2")
   message("Checking for duplicated rows.")
   # Try to remove duplicated Positions
-  data.table::setkeyv(sumstats_dt, dup_cols)
+  if (identical(dup_cols[1], "SNP")) {
+    setkey_snp(sumstats_dt, dup_cols)
+  } else {
+    data.table::setkeyv(sumstats_dt, dup_cols)
+  }
   dups <- duplicated(sumstats_dt, by = data.table::key(sumstats_dt))
   if (sum(dups) > 0 & check_dups) {
     msg <- paste0(

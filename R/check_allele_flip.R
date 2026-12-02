@@ -88,8 +88,8 @@ check_allele_flip <- function(sumstats_dt, path,
         }
         # ensure rsids is up-to-date with filtered sumstats_dt
         rsids <- rsids[unique(sumstats_dt$SNP), , nomatch = NULL]
-        data.table::setkey(rsids, SNP)
-        data.table::setkey(sumstats_dt, SNP)
+        setkey_snp(rsids)
+        setkey_snp(sumstats_dt)
         # Append reference genome to data and check matches to both A1 or A2
         # For each SNP, if ref genome matches A1, leave it (TRUE)
         # if ref genome matches A2, flip it (FALSE)

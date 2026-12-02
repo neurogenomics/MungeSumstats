@@ -53,11 +53,11 @@ check_on_ref_genome <-function(sumstats_dt,
             rsids <- rsids[rsids$SNP %chin% sumstats_dt$SNP]
             #remove dups caused by indels non bi-alllelic SNPs
             rsids <-unique(rsids,by="SNP")
-            data.table::setkey(rsids, SNP)
+            setkey_snp(rsids)
             #if indels in dataset, don't check they are present on the ref 
             # genome as they won't be there
             if(indels){
-                data.table::setkey(sumstats_dt, SNP)
+                setkey_snp(sumstats_dt)
                 # which rows' SNP is on the reference: one membership test
                 # reused for every split below
                 on_ref <- sumstats_dt$SNP %chin% rsids$SNP
@@ -86,7 +86,7 @@ check_on_ref_genome <-function(sumstats_dt,
                 }
             }else{
                     # join using SNP
-                    data.table::setkey(sumstats_dt, SNP)
+                    setkey_snp(sumstats_dt)
                     on_ref <- sumstats_dt$SNP %chin% rsids$SNP
                     indel_dt <- data.table::data.table()
             }
@@ -213,13 +213,13 @@ check_on_ref_genome <-function(sumstats_dt,
                     rsids <- data.table::rbindlist(list(rsids, new_rsids),
                                                    use.names = TRUE)
                 }
-                data.table::setkey(rsids, SNP)
+                setkey_snp(rsids)
             } else {
                 # every row is on the reference: return rsids as the
                 # join with sumstats_dt shapes it (with its columns)
                 rsids <- rsids_in[sumstats_dt, ,nomatch = NULL,on="SNP"]
                 rsids <-unique(rsids,by="SNP")
-                data.table::setkey(rsids, SNP)
+                setkey_snp(rsids)
             }
             #join back indels
             sumstats_dt <-
