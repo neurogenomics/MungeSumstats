@@ -14,6 +14,7 @@
 #' @importFrom data.table setkey
 #' @importFrom data.table :=
 #' @importFrom data.table copy
+#' @importFrom data.table %chin%
 #' @importFrom Biostrings IUPAC_CODE_MAP
 check_bi_allelic <-
     function(sumstats_dt, path, ref_genome, bi_allelic_filter, rsids,
@@ -39,7 +40,14 @@ check_bi_allelic <-
                     Biostrings::IUPAC_CODE_MAP
                 ) < 3])
             # ensure rsids is up-to-date with filtered sumstats_dt
-            rsids <- rsids[unique(sumstats_dt$SNP), , nomatch = NULL]
+            # A membership test keeps the rows the keyed join returns, in
+            # the same (key) order, without a binary search per string
+            rsids_by_snp <- identical(data.table::key(rsids), "SNP")
+            if (rsids_by_snp) {
+                rsids <- rsids[rsids$SNP %chin% sumstats_dt$SNP]
+            } else {
+                rsids <- rsids[unique(sumstats_dt$SNP), , nomatch = NULL]
+            }
             data.table::setkey(rsids, SNP)
             num_bad_ids <- nrow(
                 rsids[!alleles_as_ambig %in% nonambig_IUPAC_CODE_MAP]
@@ -59,6 +67,10 @@ check_bi_allelic <-
                 bad_snps <- unique(rsids[
                     !alleles_as_ambig %in% nonambig_IUPAC_CODE_MAP
                 ]$SNP)
+                # rows of the bad SNPs by membership; the keyed join is kept
+                # when a bad SNP has no row (the join writes an NA row)
+                is_bad <- sumstats_dt$SNP %chin% bad_snps
+                by_member <- all(bad_snps %chin% sumstats_dt$SNP)
                 # remove rows not bi-allelic
                 # If user wants log, save it to there
                 if (log_folder_ind) {
@@ -68,7 +80,8 @@ check_bi_allelic <-
                         log_files = log_files
                     )
                     write_sumstats(
-                        sumstats_dt = sumstats_dt[bad_snps, ],
+                        sumstats_dt = if (by_member) sumstats_dt[is_bad]
+                                      else sumstats_dt[bad_snps, ],
                         save_path =
                             paste0(
                                 check_save_out$log_folder,
@@ -86,7 +99,8 @@ check_bi_allelic <-
                             check_save_out$extension
                         )
                 }
-                sumstats_dt <- sumstats_dt[!bad_snps, ]
+                sumstats_dt <- if (by_member) sumstats_dt[!is_bad]
+                               else sumstats_dt[!bad_snps, ]
             }
             return(list(
                 "sumstats_dt" = sumstats_dt, "rsids" = rsids,
