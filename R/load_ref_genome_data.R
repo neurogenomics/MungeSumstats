@@ -48,10 +48,7 @@ load_ref_genome_data <- function(snps,
     #numeric. Find any that aren't and exclude these. The rs id can be inferred
     #in a later function
     messager("Preprocessing RSIDs.") 
-    snp_check <- suppressMessages(as.numeric(
-        stringr::str_sub(string = snps, start = 3, end = -1L) 
-    ))
-    snps <- snps[!is.na(snp_check)]
+    snps <- snps[snp_tail_is_numeric(snps)]
     #need to make snps unique for cases where non bi-allelic or indels
     snps <- unique(snps)
     
@@ -114,7 +111,7 @@ snps_by_id <- function(x, ids, genome) {
         return(BSgenome::snpsById(x = x, ids = ids, genome = genome,
                                   ifnotfound = "drop"))
     }
-    user_rowids <- helpers$ids2rowids(ids)
+    user_rowids <- rs_ids_to_numbers(ids, helpers$ids2rowids)
     genome <- BSgenome::getBSgenome(genome)
     GenomeInfoDb::seqlevelsStyle(genome) <- "NCBI"
     store <- dbsnp_store_for(x)

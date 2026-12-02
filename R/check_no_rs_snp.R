@@ -31,9 +31,7 @@
       #If SNP present, make sure it isn't a proxy for CHR:bp
       #RS ID should be all numeric or should start with rs and then be numeric
       snps <- sumstats_dt$SNP
-      snp_check <- suppressMessages(as.numeric(
-        stringr::str_sub(string = snps, start = 3, end = -1L) 
-      ))
+      snp_check <- snp_tail_is_numeric(snps)
       #this won't catch chr:bp when chr is just number i.e. 1:123456789
       #so second check needed
       snp_check2 <- unique(c(grep(":", snps),
@@ -44,7 +42,7 @@
       #remove these from those that passed first check
       if(length(snp_check2)!=0)
         snp_check <- snp_check[-snp_check2]
-      num_rsids <- length(snps[!is.na(snp_check)])
+      num_rsids <- length(snps[snp_check])
       #if num_rsids==0 then they clearly meant SNP col to not represent 
       #RSIDs so rename to avoid errors later
       if(num_rsids==0 && length(snp_check3)==0)
