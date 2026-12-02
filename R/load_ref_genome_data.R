@@ -84,7 +84,6 @@ load_ref_genome_data <- function(snps,
      
     rsids <- data.table::setDT(data.frame(gr_rsids))
     data.table::setnames(rsids, "RefSNP_id", "SNP")
-    data.table::setorder(rsids, SNP)
     data.table::setkey(rsids, SNP)
     return(rsids)
 }

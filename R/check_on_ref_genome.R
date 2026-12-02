@@ -213,7 +213,6 @@ check_on_ref_genome <-function(sumstats_dt,
                     rsids <- data.table::rbindlist(list(rsids, new_rsids),
                                                    use.names = TRUE)
                 }
-                data.table::setorder(rsids, SNP)
                 data.table::setkey(rsids, SNP)
             } else {
                 # every row is on the reference: return rsids as the
