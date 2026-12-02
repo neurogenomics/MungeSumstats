@@ -144,9 +144,11 @@ lookup_rowids_inverted <- function(rowids, rowids_env, keys) {
         abs(uniq) <= .Machine$integer.max
     uniq_int <- rep(NA_integer_, length(uniq))
     uniq_int[is_int] <- as.integer(uniq[is_int])
-    ans <- integer(length(uniq))
-    offset <- 0L
-    for (k in keys) {
+    # The scan of each table is independent of the others: where fork()
+    # exists (not Windows) and more than one data.table thread is allowed,
+    # the tables are scanned in forked workers, which read them copy-on-write
+    # and send back only the hits; the sum stays here, in 'keys' order.
+    scan_table <- function(k) {
         table <- rowids_env[[k]]
         m <- if (is.integer(table)) {
             match(table, uniq_int, incomparables = NA)
@@ -154,8 +156,27 @@ lookup_rowids_inverted <- function(rowids, rowids_env, keys) {
             match(table, uniq)
         }
         hit <- which(!is.na(m))
-        ans[m[hit]] <- ans[m[hit]] + (hit + offset)
-        offset <- offset + length(table)
+        list(hit = hit, m = m[hit])
+    }
+    cores <- min(length(keys), data.table::getDTthreads())
+    hits <- NULL
+    if (cores > 1L && .Platform$OS.type != "windows") {
+        hits <- tryCatch(
+            parallel::mclapply(keys, scan_table, mc.cores = cores,
+                               mc.preschedule = FALSE),
+            error = function(e) NULL)
+        ok <- is.list(hits) && length(hits) == length(keys) &&
+            all(vapply(hits, function(h) is.list(h) &&
+                           identical(names(h), c("hit", "m")),
+                       logical(1)))
+        if (!ok) hits <- NULL
+    }
+    ans <- integer(length(uniq))
+    offset <- 0L
+    for (i in seq_along(keys)) {
+        h <- if (is.null(hits)) scan_table(keys[[i]]) else hits[[i]]
+        ans[h$m] <- ans[h$m] + (h$hit + offset)
+        offset <- offset + length(rowids_env[[keys[[i]]]])
     }
     ans[ans == 0L] <- NA_integer_
     ans[match(rowids, uniq)]
