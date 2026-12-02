@@ -5,12 +5,20 @@
 # order, so a store gives back exactly what the package gives:
 #   pos.i32        position (int32), the table's "pos" column
 #   alleles.u8     allele code (one byte), the table's "alleles" column
-#   rs_by_row.i32  rs number (int32), the rowid tables concatenated in the
-#                  order BSgenome numbers rows by (ls(sorted = TRUE))
+#   rs_by_row.i32  rs number (unsigned 32-bit, 0..4294967295), the rowid
+#                  tables concatenated in the order BSgenome numbers rows by
+#                  (ls(sorted = TRUE)); below 2^31 the bytes are those of an
+#                  int32
 #   rs_map.i32     direct-address map: entry r holds the 1-based row whose rs
-#                  number is r, 0 where there is none
+#                  number is r, 0 where there is none (so at most 2^32
+#                  entries, 16 GiB)
 #   batchsizes.i32 the table's batch sizes, to check the store against it
-#   manifest.dcf   package, version, rows, rowid tables, written last
+#   manifest.dcf   package, version, rows, rowid tables, the rows each
+#                  sequence spans and whether positions are sorted within
+#                  each sequence, written last
+# The rs numbers the store holds reach 4294967295 (2^32 - 1); a package with
+# a larger rs number, a negative or non-whole one, or 2^31 - 1 rows or more
+# makes prebuild_tables() stop with a message and leave no store.
 # All files are native-endian. The store is read by mapping the files into
 # memory (POSIX mmap), so it is used on Linux and macOS only; on Windows, or
 # without a store, or with one that does not match the package in use, the
@@ -19,7 +27,10 @@
 #' @useDynLib MungeSumstats, .registration = TRUE
 NULL
 
-store_format_version <- "1"
+store_format_version <- "2"
+
+# The largest rs number the store holds (rs_by_row is unsigned 32-bit).
+store_max_rs <- 4294967295
 
 # The directory holding stores: option MungeSumstats.store_dir, then the
 # environment variable MUNGESUMSTATS_STORE_DIR, then the user's cache.
@@ -86,8 +97,39 @@ dbsnp_store_open <- function(dir, odlt, pkgname, version) {
     stored_bs <- readBin(paths[["batchsizes"]], "integer", n = length(bs),
                          size = 4L)
     if (!identical(stored_bs, as.integer(bs))) return(NULL)
+    # the rows of each sequence, for the lookup by position: only when the
+    # builder found the positions sorted within each sequence and the runs
+    # it recorded are the table's
+    seq_runs <- NULL
+    runs <- dbsnp_seq_runs(odlt)
+    if (identical(m$pos_sorted, "yes") && !is.null(runs) &&
+        identical(m$seq_names, paste(runs$name, collapse = ",")) &&
+        identical(m$seq_first, paste(sprintf("%.0f", runs$first),
+                                     collapse = ",")) &&
+        identical(m$seq_last, paste(sprintf("%.0f", runs$last),
+                                    collapse = ",")))
+        seq_runs <- runs
     list(dir = dir, paths = as.list(paths), rows = nrows,
-         rowids_type = m$rowids_type)
+         rowids_type = m$rowids_type, seq_runs = seq_runs)
+}
+
+# The 1-based first and last row of each sequence of the table 'odlt', from
+# its spatial index (one sequence per batch), as a data.frame (name, first,
+# last); NULL when a sequence's batches are not contiguous.
+dbsnp_seq_runs <- function(odlt) {
+    si <- BSgenome::spatialIndex(odlt)
+    if (is.null(si)) return(NULL)
+    sn <- as.character(GenomeInfoDb::seqnames(si))
+    bs <- as.numeric(BSgenome::batchsizes(odlt))
+    if (length(sn) == 0L || length(sn) != length(bs)) return(NULL)
+    r <- rle(sn)
+    if (anyDuplicated(r$values)) return(NULL)
+    last_batch <- cumsum(r$lengths)
+    ends <- cumsum(bs)
+    last <- ends[last_batch]
+    first <- c(0, last[-length(last)]) + 1
+    data.frame(name = r$values, first = first, last = last,
+               stringsAsFactors = FALSE)
 }
 
 # 1-based rows of the rs numbers 'ids' (as BSgenome's ids2rowids gives them),
@@ -107,9 +149,42 @@ dbsnp_store_alleles <- function(store, rows) {
 # The rsIDs of 'rows', of the type BSgenome's extract_rowids returns for the
 # package's rowid tables.
 dbsnp_store_rowids <- function(store, rows) {
-    r <- .Call(C_store_int32_at, store$paths$rs_by_row, rows)
-    if (identical(store$rowids_type, "double")) r <- as.numeric(r)
-    r
+    .Call(C_store_uint32_at, store$paths$rs_by_row, rows,
+          identical(store$rowids_type, "double"))
+}
+
+# The 1-based rows, ascending, of the SNPs that overlap 'ranges', as
+# which(overlapsAny(<the table's GPos>, ranges)) numbers them, found by binary
+# search in the store's positions; NULL when the store cannot answer for
+# these ranges (positions not sorted, a strand other than "*", a range of
+# width 0, a sequence name not in 'x_seqinfo', or a range outside 1..length
+# on a circular sequence), and the caller then reads the table.
+dbsnp_store_overlap_rows <- function(store, ranges, x_seqinfo) {
+    runs <- store$seq_runs
+    if (is.null(runs) || length(ranges) == 0L) return(NULL)
+    if (!all(S4Vectors::runValue(BiocGenerics::strand(ranges)) == "*"))
+        return(NULL)
+    starts <- BiocGenerics::start(ranges)
+    ends <- BiocGenerics::end(ranges)
+    if (any(ends < starts)) return(NULL)
+    sn <- S4Vectors::decode(GenomeInfoDb::seqnames(ranges))
+    sn <- as.character(sn)
+    levels_x <- GenomeInfoDb::seqlevels(x_seqinfo)
+    if (!all(sn %in% levels_x)) return(NULL)
+    circ <- GenomeInfoDb::isCircular(x_seqinfo)
+    circ <- names(circ)[is.na(circ) | circ]
+    on_circ <- sn %in% circ
+    if (any(on_circ)) {
+        len <- GenomeInfoDb::seqlengths(x_seqinfo)[sn[on_circ]]
+        if (anyNA(len) || any(starts[on_circ] < 1L) ||
+            any(ends[on_circ] > len))
+            return(NULL)
+    }
+    # a sequence of the seqinfo with no rows in the table: NA, no rows
+    seq <- match(sn, runs$name)
+    .Call(C_store_overlap_rows, store$paths$pos, as.numeric(runs$first),
+          as.numeric(runs$last), as.integer(seq), as.integer(starts),
+          as.integer(ends))
 }
 
 # Write the store of the SNPlocs object 'x' (package 'pkgname', version
@@ -182,19 +257,15 @@ dbsnp_store_write <- function(x, dir, pkgname, version, verbose = TRUE) {
     max_rs <- max(vapply(tables, function(t) max(t), numeric(1)))
     min_rs <- min(vapply(tables, function(t) min(t), numeric(1)))
     if (is.na(max_rs) || is.na(min_rs) || min_rs < 0 ||
-        max_rs > .Machine$integer.max)
+        max_rs > store_max_rs)
         stop("prebuild_tables: the rsIDs of ", pkgname, " are outside ",
-             "0..", .Machine$integer.max, ", which the store cannot hold",
+             "0..", format(store_max_rs, scientific = FALSE),
+             ", which the store cannot hold", call. = FALSE)
+    # unsigned 32-bit; refuses a non-whole number
+    n <- .Call(C_store_write_u32, paths[["rs_by_row"]], unname(tables))
+    if (n != nrows)
+        stop("prebuild_tables: wrote ", n, " rsIDs, expected ", nrows,
              call. = FALSE)
-    con_rs <- file(paths[["rs_by_row"]], "wb")
-    tryCatch({
-        for (t in tables) {
-            # whole numbers within the integer range: checked by the map
-            # builder below, which refuses anything else
-            writeBin(if (is.integer(t)) t else as.integer(t), con_rs,
-                     size = 4L)
-        }
-    }, finally = close(con_rs))
 
     ## rs -> row; refuses non-whole numbers and an rs number on two rows
     msg("Writing the rsID index.")
@@ -205,6 +276,15 @@ dbsnp_store_write <- function(x, dir, pkgname, version, verbose = TRUE) {
         stop("prebuild_tables: indexed ", n, " rows, expected ", nrows,
              call. = FALSE)
 
+    ## the rows of each sequence, and whether positions ascend within each
+    runs <- dbsnp_seq_runs(odlt)
+    pos_sorted <- !is.null(runs) &&
+        isTRUE(.Call(C_store_pos_sorted, paths[["pos"]],
+                     as.numeric(runs$first), as.numeric(runs$last)))
+    if (is.null(runs)) runs <- data.frame(name = character(0),
+                                          first = numeric(0),
+                                          last = numeric(0))
+
     write.dcf(data.frame(
         format = store_format_version, package = pkgname, version = version,
         endian = .Platform$endian, rows = format(nrows, scientific = FALSE),
@@ -212,6 +292,12 @@ dbsnp_store_write <- function(x, dir, pkgname, version, verbose = TRUE) {
         rowids_type = if (any(is_double)) "double" else "integer",
         rowid_tables = paste(keys, collapse = ","),
         map_entries = format(map_entries, scientific = FALSE),
+        pos_sorted = if (pos_sorted) "yes" else "no",
+        seq_names = paste(runs$name, collapse = ","),
+        seq_first = paste(sprintf("%.0f", runs$first),
+                          collapse = ","),
+        seq_last = paste(sprintf("%.0f", runs$last),
+                         collapse = ","),
         built = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
         stringsAsFactors = FALSE),
         file = file.path(dir, "manifest.dcf"))

@@ -9,7 +9,8 @@ prebuild_tables(
   ref_genome = "GRCh37",
   store_dir = NULL,
   overwrite = FALSE,
-  verbose = TRUE
+  verbose = TRUE,
+  threads = 1L
 )
 }
 \arguments{
@@ -22,6 +23,8 @@ prebuild_tables(
 \item{overwrite}{Rebuild a store that already exists.}
 
 \item{verbose}{Print progress messages.}
+
+\item{threads}{Number of threads the build may use (default 1).}
 }
 \value{
 The store's directory, invisibly.
@@ -45,7 +48,13 @@ The store is written under \code{store_dir}, which defaults to the option
 \code{MUNGESUMSTATS_STORE_DIR}, then
 \code{tools::R_user_dir("MungeSumstats", "cache")}; \code{format_sumstats}
 looks for stores in the same place. For dbSNP 155 on GRCh37 it takes about
-17 GB of disk.
+13 GB of disk, for dbSNP 157 about 15 GB. The store holds rs numbers up to
+4294967295 (2^32 - 1); a SNPlocs package with a larger one makes
+\code{prebuild_tables} stop without writing a store.
+
+The build runs on one thread unless \code{threads} asks for more: it sets
+data.table's thread count to \code{threads} for its duration and starts no
+other thread pool.
 }
 \examples{
 \dontrun{

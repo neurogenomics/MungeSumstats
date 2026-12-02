@@ -2,9 +2,11 @@
  *
  * A store holds flat native-endian files, one value per row of a SNPlocs
  * package's table, in its row order: positions (int32), allele codes (one
- * byte) and rsIDs (int32), plus a direct-address map from rs number to row
- * (int32, 1-based row, 0 where no row has that rs number). The reader maps a
- * file read-only and gathers the values at the requested rows. Mapping a file
+ * byte) and rs numbers (unsigned 32-bit, so 0..4294967295), plus a
+ * direct-address map from rs number to row (int32, 1-based row, 0 where no
+ * row has that rs number). The reader maps a file read-only and gathers the
+ * values at the requested rows, or finds the rows whose position lies in a
+ * range by binary search (positions are sorted within each sequence). Mapping a file
  * needs POSIX mmap: on Windows every entry point stops with an error and the
  * R side never calls them there (it takes the SNPlocs path instead). */
 #include <R.h>
@@ -156,6 +158,240 @@ SEXP C_store_byte_at(SEXP path, SEXP rows)
     return ans;
 }
 
+/* The unsigned 32-bit values at 1-based rows: as integers when 'as_double' is
+ * FALSE (every value must then be at most INT_MAX), as doubles otherwise. */
+SEXP C_store_uint32_at(SEXP path, SEXP rows, SEXP as_double)
+{
+    if (TYPEOF(rows) != INTSXP)
+        Rf_error("dbSNP store: rows must be integer");
+    int dbl = Rf_asLogical(as_double) == TRUE;
+    R_xlen_t n = XLENGTH(rows);
+    SEXP ans = PROTECT(Rf_allocVector(dbl ? REALSXP : INTSXP, n));
+    const int *r = INTEGER(rows);
+    store_map m;
+    map_file(path, &m);
+    size_t nrow = m.len / sizeof(uint32_t);
+    R_xlen_t bad = first_bad_row(r, n, nrow);
+    if (bad >= 0) {
+        unmap_file(&m);
+        Rf_error("dbSNP store: row index %d is outside the store", r[bad]);
+    }
+    const uint32_t *v = (const uint32_t *) m.addr;
+    if (dbl) {
+        double *out = REAL(ans);
+        for (R_xlen_t i = 0; i < n; i++)
+            out[i] = (double) v[(size_t) r[i] - 1];
+    } else {
+        int *out = INTEGER(ans);
+        for (R_xlen_t i = 0; i < n; i++) {
+            uint32_t x = v[(size_t) r[i] - 1];
+            if (x > (uint32_t) INT32_MAX) {
+                unmap_file(&m);
+                Rf_error("dbSNP store: rs number %.0f does not fit an integer",
+                         (double) x);
+            }
+            out[i] = (int) x;
+        }
+    }
+    unmap_file(&m);
+    UNPROTECT(1);
+    return ans;
+}
+
+/* TRUE when the int32 positions of rows first[k]..last[k] (1-based,
+ * inclusive) are in ascending order for every k. */
+SEXP C_store_pos_sorted(SEXP path, SEXP first, SEXP last)
+{
+    R_xlen_t nseq = XLENGTH(first);
+    if (TYPEOF(first) != REALSXP || TYPEOF(last) != REALSXP ||
+        XLENGTH(last) != nseq)
+        Rf_error("dbSNP store: first and last must be doubles of one length");
+    store_map m;
+    map_file(path, &m);
+    size_t nrow = m.len / sizeof(int32_t);
+    const int32_t *pos = (const int32_t *) m.addr;
+    int ok = 1;
+    for (R_xlen_t k = 0; k < nseq && ok; k++) {
+        double f = REAL(first)[k], l = REAL(last)[k];
+        if (!(f >= 1 && l >= f && l <= (double) nrow)) {
+            ok = 0;
+            break;
+        }
+        for (size_t i = (size_t) f; i < (size_t) l; i++) {
+            if (pos[i] < pos[i - 1]) {
+                ok = 0;
+                break;
+            }
+        }
+    }
+    unmap_file(&m);
+    return Rf_ScalarLogical(ok);
+}
+
+typedef struct {
+    size_t lo, hi;                        /* 0-based rows [lo, hi) */
+} row_run;
+
+static int cmp_run(const void *a, const void *b)
+{
+    const row_run *x = (const row_run *) a, *y = (const row_run *) b;
+    if (x->lo != y->lo) return x->lo < y->lo ? -1 : 1;
+    if (x->hi != y->hi) return x->hi < y->hi ? -1 : 1;
+    return 0;
+}
+
+/* First index in pos[lo, hi) whose value is >= v (pos ascending). */
+static size_t lower_bound(const int32_t *pos, size_t lo, size_t hi, double v)
+{
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if ((double) pos[mid] < v) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+}
+
+/* First index in pos[lo, hi) whose value is > v (pos ascending). */
+static size_t upper_bound(const int32_t *pos, size_t lo, size_t hi, double v)
+{
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if ((double) pos[mid] <= v) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+}
+
+/* The 1-based rows, ascending and distinct, whose position p satisfies
+ * start[i] <= p <= end[i] for some range i on sequence seq[i] (1-based index
+ * into first/last, the 1-based rows each sequence spans; NA: no rows).
+ * Positions must be ascending within each sequence. */
+SEXP C_store_overlap_rows(SEXP path, SEXP first, SEXP last, SEXP seq,
+                          SEXP start, SEXP end)
+{
+    R_xlen_t nseq = XLENGTH(first), n = XLENGTH(seq);
+    if (TYPEOF(first) != REALSXP || TYPEOF(last) != REALSXP ||
+        XLENGTH(last) != nseq || TYPEOF(seq) != INTSXP ||
+        TYPEOF(start) != INTSXP || TYPEOF(end) != INTSXP ||
+        XLENGTH(start) != n || XLENGTH(end) != n)
+        Rf_error("dbSNP store: invalid arguments to the overlap search");
+    store_map m;
+    map_file(path, &m);
+    size_t nrow = m.len / sizeof(int32_t);
+    const int32_t *pos = (const int32_t *) m.addr;
+    for (R_xlen_t k = 0; k < nseq; k++) {
+        double f = REAL(first)[k], l = REAL(last)[k];
+        if (!(f >= 1 && l >= f && l <= (double) nrow)) {
+            unmap_file(&m);
+            Rf_error("dbSNP store: a sequence's rows are outside the store");
+        }
+    }
+    row_run *runs = (row_run *) R_alloc(n > 0 ? (size_t) n : 1,
+                                        sizeof(row_run));
+    size_t nrun = 0;
+    const int *sq = INTEGER(seq), *st = INTEGER(start), *en = INTEGER(end);
+    for (R_xlen_t i = 0; i < n; i++) {
+        int k = sq[i];
+        if (k == NA_INTEGER || st[i] == NA_INTEGER || en[i] == NA_INTEGER)
+            continue;
+        if (k < 1 || k > nseq) {
+            unmap_file(&m);
+            Rf_error("dbSNP store: invalid sequence index");
+        }
+        size_t lo = (size_t) REAL(first)[k - 1] - 1;
+        size_t hi = (size_t) REAL(last)[k - 1];
+        size_t a = lower_bound(pos, lo, hi, (double) st[i]);
+        size_t b = upper_bound(pos, a, hi, (double) en[i]);
+        if (a < b) {
+            runs[nrun].lo = a;
+            runs[nrun].hi = b;
+            nrun++;
+        }
+    }
+    unmap_file(&m);
+    qsort(runs, nrun, sizeof(row_run), cmp_run);
+    /* merge overlapping runs, then count */
+    size_t nmerged = 0;
+    double total = 0;
+    for (size_t i = 0; i < nrun; i++) {
+        if (nmerged > 0 && runs[i].lo <= runs[nmerged - 1].hi) {
+            if (runs[i].hi > runs[nmerged - 1].hi)
+                runs[nmerged - 1].hi = runs[i].hi;
+        } else {
+            runs[nmerged++] = runs[i];
+        }
+    }
+    for (size_t i = 0; i < nmerged; i++)
+        total += (double) (runs[i].hi - runs[i].lo);
+    if (total > (double) R_XLEN_T_MAX)
+        Rf_error("dbSNP store: too many rows overlap the ranges");
+    SEXP ans = PROTECT(Rf_allocVector(INTSXP, (R_xlen_t) total));
+    int *out = INTEGER(ans);
+    R_xlen_t j = 0;
+    for (size_t i = 0; i < nmerged; i++)
+        for (size_t r = runs[i].lo; r < runs[i].hi; r++)
+            out[j++] = (int) (r + 1);
+    UNPROTECT(1);
+    return ans;
+}
+
+/* Write the rowid tables (a list of integer or double vectors, in order) to
+ * 'path' as unsigned 32-bit values. Stops, leaving a partial file the caller
+ * removes, when a value is not a whole number in 0..4294967295. Returns the
+ * number of values written. */
+SEXP C_store_write_u32(SEXP path, SEXP tables)
+{
+    const char *p = CHAR(STRING_ELT(path, 0));
+    R_xlen_t ntab = XLENGTH(tables);
+    for (R_xlen_t k = 0; k < ntab; k++) {
+        SEXP t = VECTOR_ELT(tables, k);
+        if (TYPEOF(t) != INTSXP && TYPEOF(t) != REALSXP)
+            Rf_error("dbSNP store: rowid table %d is not numeric", (int) k + 1);
+    }
+    FILE *f = fopen(p, "wb");
+    if (f == NULL)
+        Rf_error("dbSNP store: cannot create '%s': %s", p, strerror(errno));
+    enum { BUF = 1 << 16 };
+    uint32_t *buf = (uint32_t *) R_alloc(BUF, sizeof(uint32_t));
+    size_t nbuf = 0;
+    double written = 0;
+    const char *why = NULL;
+    double bad = 0;
+    for (R_xlen_t k = 0; k < ntab && why == NULL; k++) {
+        SEXP t = VECTOR_ELT(tables, k);
+        R_xlen_t n = XLENGTH(t);
+        const int *iv = TYPEOF(t) == INTSXP ? INTEGER(t) : NULL;
+        const double *dv = TYPEOF(t) == REALSXP ? REAL(t) : NULL;
+        for (R_xlen_t i = 0; i < n; i++) {
+            double x = iv ? (iv[i] == NA_INTEGER ? NAN : (double) iv[i]) : dv[i];
+            if (ISNAN(x) || x < 0 || x > 4294967295.0 || x != floor(x)) {
+                why = "an rs number that is not a whole number in 0..4294967295";
+                bad = x;
+                break;
+            }
+            buf[nbuf++] = (uint32_t) x;
+            if (nbuf == BUF) {
+                if (fwrite(buf, sizeof(uint32_t), nbuf, f) != nbuf) {
+                    why = "a failed write";
+                    break;
+                }
+                written += (double) nbuf;
+                nbuf = 0;
+            }
+        }
+    }
+    if (why == NULL && nbuf > 0) {
+        if (fwrite(buf, sizeof(uint32_t), nbuf, f) != nbuf)
+            why = "a failed write";
+        else
+            written += (double) nbuf;
+    }
+    if (fclose(f) != 0 && why == NULL)
+        why = "a failed write";
+    if (why != NULL)
+        Rf_error("dbSNP store: the rowid tables hold %s (%.15g); no store written",
+                 why, bad);
+    return Rf_ScalarReal(written);
+}
+
 /* Write the rs -> row map for the rowid tables (a list of integer or double
  * vectors, taken in order, rows numbered across them from 1) to 'path', a
  * file of 'size' int32 entries. Stops, leaving a partial file the caller
@@ -165,7 +401,8 @@ SEXP C_store_build_map(SEXP path, SEXP tables, SEXP size)
 {
     const char *p = CHAR(STRING_ELT(path, 0));
     double dsize = Rf_asReal(size);
-    if (!(dsize >= 1) || dsize > 4.0e9)
+    /* rs numbers 0..4294967295, as rs_by_row holds them */
+    if (!(dsize >= 1) || dsize > 4294967296.0)
         Rf_error("dbSNP store: invalid map size");
     size_t nmap = (size_t) dsize;
     size_t len = nmap * sizeof(int32_t);
@@ -241,5 +478,11 @@ SEXP C_store_rs_to_row(SEXP path, SEXP ids) { return no_store(); }
 SEXP C_store_int32_at(SEXP path, SEXP rows) { return no_store(); }
 SEXP C_store_byte_at(SEXP path, SEXP rows) { return no_store(); }
 SEXP C_store_build_map(SEXP path, SEXP tables, SEXP size) { return no_store(); }
+SEXP C_store_uint32_at(SEXP path, SEXP rows, SEXP as_double)
+{ return no_store(); }
+SEXP C_store_pos_sorted(SEXP path, SEXP first, SEXP last) { return no_store(); }
+SEXP C_store_overlap_rows(SEXP path, SEXP first, SEXP last, SEXP seq,
+                          SEXP start, SEXP end) { return no_store(); }
+SEXP C_store_write_u32(SEXP path, SEXP tables) { return no_store(); }
 
 #endif

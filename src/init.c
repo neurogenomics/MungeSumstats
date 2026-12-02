@@ -6,12 +6,21 @@ SEXP C_store_rs_to_row(SEXP path, SEXP ids);
 SEXP C_store_int32_at(SEXP path, SEXP rows);
 SEXP C_store_byte_at(SEXP path, SEXP rows);
 SEXP C_store_build_map(SEXP path, SEXP tables, SEXP size);
+SEXP C_store_uint32_at(SEXP path, SEXP rows, SEXP as_double);
+SEXP C_store_pos_sorted(SEXP path, SEXP first, SEXP last);
+SEXP C_store_overlap_rows(SEXP path, SEXP first, SEXP last, SEXP seq,
+                          SEXP start, SEXP end);
+SEXP C_store_write_u32(SEXP path, SEXP tables);
 
 static const R_CallMethodDef call_methods[] = {
     {"C_store_rs_to_row", (DL_FUNC) &C_store_rs_to_row, 2},
     {"C_store_int32_at", (DL_FUNC) &C_store_int32_at, 2},
     {"C_store_byte_at", (DL_FUNC) &C_store_byte_at, 2},
     {"C_store_build_map", (DL_FUNC) &C_store_build_map, 3},
+    {"C_store_uint32_at", (DL_FUNC) &C_store_uint32_at, 3},
+    {"C_store_pos_sorted", (DL_FUNC) &C_store_pos_sorted, 3},
+    {"C_store_overlap_rows", (DL_FUNC) &C_store_overlap_rows, 6},
+    {"C_store_write_u32", (DL_FUNC) &C_store_write_u32, 2},
     {NULL, NULL, 0}
 };
 

@@ -235,7 +235,7 @@
                                                             end.field = "BP1"
                     )
                 gr_rsids <-
-                    BSgenome::snpsByOverlaps(SNP_LOC_DATA, ranges = gr_snp)
+                    snps_by_overlaps(SNP_LOC_DATA, ranges = gr_snp)
                 rsids <- data.table::setDT(data.frame(gr_rsids))
                 data.table::setnames(rsids, "seqnames", "CHR1")
                 data.table::setnames(rsids, "pos", "BP1")

@@ -17,12 +17,19 @@
 #' \code{MUNGESUMSTATS_STORE_DIR}, then
 #' \code{tools::R_user_dir("MungeSumstats", "cache")}; \code{format_sumstats}
 #' looks for stores in the same place. For dbSNP 155 on GRCh37 it takes about
-#' 17 GB of disk.
+#' 13 GB of disk, for dbSNP 157 about 15 GB. The store holds rs numbers up to
+#' 4294967295 (2^32 - 1); a SNPlocs package with a larger one makes
+#' \code{prebuild_tables} stop without writing a store.
+#'
+#' The build runs on one thread unless \code{threads} asks for more: it sets
+#' data.table's thread count to \code{threads} for its duration and starts no
+#' other thread pool.
 #' @param dbSNP dbSNP version, as a number or a string (e.g. 155 or "155").
 #' @param ref_genome Genome build, "GRCh37" or "GRCh38".
 #' @param store_dir Directory to hold stores; see Details.
 #' @param overwrite Rebuild a store that already exists.
 #' @param verbose Print progress messages.
+#' @param threads Number of threads the build may use (default 1).
 #' @return The store's directory, invisibly.
 #' @examples
 #' \dontrun{
@@ -33,7 +40,8 @@ prebuild_tables <- function(dbSNP,
                             ref_genome = "GRCh37",
                             store_dir = NULL,
                             overwrite = FALSE,
-                            verbose = TRUE) {
+                            verbose = TRUE,
+                            threads = 1L) {
     if (!dbsnp_store_supported())
         stop("prebuild_tables: the dbSNP store is used on Linux and macOS ",
              "only; on Windows format_sumstats reads the SNPlocs package ",
@@ -41,6 +49,12 @@ prebuild_tables <- function(dbSNP,
     if (length(dbSNP) != 1L || is.na(suppressWarnings(as.integer(dbSNP))))
         stop("prebuild_tables: `dbSNP` must be one dbSNP version, ",
              "e.g. 155.", call. = FALSE)
+    if (length(threads) != 1L || is.na(suppressWarnings(as.integer(threads))) ||
+        as.integer(threads) < 1L)
+        stop("prebuild_tables: `threads` must be one whole number of at ",
+             "least 1.", call. = FALSE)
+    old_threads <- data.table::setDTthreads(as.integer(threads))
+    on.exit(data.table::setDTthreads(old_threads), add = TRUE)
     ref <- toupper(ref_genome)
     if (length(ref) != 1L || !ref %in% c("GRCH37", "GRCH38"))
         stop("`ref_genome` must be 'GRCh37' or 'GRCh38'.", call. = FALSE)

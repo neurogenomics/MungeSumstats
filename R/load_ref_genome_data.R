@@ -264,7 +264,10 @@ ref_genome_bsgenome <- function(ref_genome) {
 #' that the ranges overlap together with the rsID of every row of those
 #' batches, then keeps only the rows that overlap the ranges. Here the
 #' batches are read without the rsIDs, the same overlap filter is applied,
-#' and the rsIDs are then taken for the kept rows only. Any other kind of
+#' and the rsIDs are then taken for the kept rows only. With a dbSNP store
+#' (\code{prebuild_tables}) the overlapping rows are found by binary search in
+#' its positions, which ascend within each sequence, and their positions,
+#' alleles and rsIDs read from it; no batch is read. Any other kind of
 #' \code{x}, or a BSgenome without the helpers this relies on, goes through
 #' \code{BSgenome::snpsByOverlaps}.
 #' @param x A SNPlocs object.
@@ -295,13 +298,29 @@ snps_by_overlaps <- function(x, ranges, genome = NULL) {
     x_seqinfo <- GenomeInfoDb::seqinfo(x_spatial_index)
     hits <- GenomicRanges::findOverlaps(ranges, x_spatial_index,
                                         maxgap = -1L, minoverlap = 0L)
+    store <- dbsnp_store_for(x)
+    as_df <- get0(".as_DataFrame", envir = ns, mode = "function",
+                  inherits = FALSE)
+    rows <- if (is.null(store) || is.null(as_df)) NULL else
+        dbsnp_store_overlap_rows(store, ranges, x_seqinfo)
+    if (!is.null(rows)) {
+        # the rows which(overlapsAny(gpos0, ranges)) keeps below, in the same
+        # ascending order, and their columns as the batches give them
+        x_seqnames <- S4Vectors::rep.int(
+            GenomeInfoDb::seqnames(x_spatial_index),
+            BSgenome::batchsizes(odlt))
+        df <- as_df(list(pos = dbsnp_store_pos(store, rows),
+                         alleles = dbsnp_store_alleles(store, rows)),
+                    x_seqnames[rows], NULL, nrows = length(rows))
+        df$rowids <- dbsnp_store_rowids(store, rows)
+        return(helpers$.as_GPos(df, x_seqinfo, genome = genome))
+    }
     batchidx <- sort(unique(S4Vectors::subjectHits(hits)))
     df <- BSgenome::getBatchesFromOnDiskLongTable(odlt, batchidx,
                                                   with.rowids = FALSE)
     gpos0 <- helpers$.as_naked_GPos(df, x_seqinfo)
     idx <- which(IRanges::overlapsAny(gpos0, ranges))
     df <- df[idx, ]
-    store <- dbsnp_store_for(x)
     if (!is.null(store)) {
         # the rsIDs of the kept rows from the store (prebuild_tables), in
         # place of loading every rowid table
