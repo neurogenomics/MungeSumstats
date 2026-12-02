@@ -144,12 +144,26 @@ lookup_rowids_inverted <- function(rowids, rowids_env, keys) {
         abs(uniq) <= .Machine$integer.max
     uniq_int <- rep(NA_integer_, length(uniq))
     uniq_int[is_int] <- as.integer(uniq[is_int])
+    # With collapse installed, integer tables are probed against the whole
+    # ids alone (no NA among them, so no entry can match an NA) with its
+    # integer hash, and the hits found in one pass; positions are mapped back
+    # to 'uniq'. The whole ids are distinct, so each entry finds the same id.
+    use_collapse <- requireNamespace("collapse", quietly = TRUE)
+    if (use_collapse) {
+        int_pos <- which(is_int)
+        int_ids <- uniq_int[int_pos]
+    }
     # The scan of each table is independent of the others: where fork()
     # exists (not Windows) and more than one data.table thread is allowed,
     # the tables are scanned in forked workers, which read them copy-on-write
     # and send back only the hits; the sum stays here, in 'keys' order.
     scan_table <- function(k) {
         table <- rowids_env[[k]]
+        if (use_collapse && is.integer(table)) {
+            m <- collapse::fmatch(table, int_ids)
+            hit <- collapse::whichNA(m, invert = TRUE)
+            return(list(hit = hit, m = int_pos[m[hit]]))
+        }
         m <- if (is.integer(table)) {
             match(table, uniq_int, incomparables = NA)
         } else {
