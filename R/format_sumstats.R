@@ -357,6 +357,11 @@ format_sumstats <- function(path,
         # save it to this parent environment
         # after being made once - speed up code
 
+        #### Room on R's vector heap until the call returns ####
+        # (only when formatting: an existing file never forces `path`)
+        heap_room <- heap_headroom(path)
+        on.exit(heap_room <- NULL, add = TRUE)
+
         # Check input parameters
         validate_parameters(
             path = path,

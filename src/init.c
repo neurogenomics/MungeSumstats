@@ -14,6 +14,7 @@ SEXP C_store_write_u32(SEXP path, SEXP tables);
 SEXP C_snp_sort_key(SEXP x);
 SEXP C_rs_tail_number(SEXP x, SEXP need_rs);
 SEXP C_twobit_bases(SEXP path, SEXP names, SEXP group, SEXP pos);
+SEXP C_heap_headroom(SEXP bytes);
 
 static const R_CallMethodDef call_methods[] = {
     {"C_store_rs_to_row", (DL_FUNC) &C_store_rs_to_row, 2},
@@ -27,6 +28,7 @@ static const R_CallMethodDef call_methods[] = {
     {"C_snp_sort_key", (DL_FUNC) &C_snp_sort_key, 1},
     {"C_rs_tail_number", (DL_FUNC) &C_rs_tail_number, 2},
     {"C_twobit_bases", (DL_FUNC) &C_twobit_bases, 4},
+    {"C_heap_headroom", (DL_FUNC) &C_heap_headroom, 1},
     {NULL, NULL, 0}
 };
 
