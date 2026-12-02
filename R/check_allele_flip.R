@@ -87,14 +87,32 @@ check_allele_flip <- function(sumstats_dt, path,
                 )
         }
         # ensure rsids is up-to-date with filtered sumstats_dt
-        rsids <- rsids[unique(sumstats_dt$SNP), , nomatch = NULL]
+        # With rsids keyed by SNP and one row per SNP, a membership filter
+        # keeps the same rows in the same order as the join with the unique
+        # SNPs, and one chmatch gives each row the allele the update join
+        # would; otherwise (or for an unusual table) the joins as before.
+        by_match <- identical(data.table::key(rsids)[1], "SNP") &&
+            is.character(rsids$SNP) && is.character(sumstats_dt$SNP) &&
+            is.character(rsids$ref_allele) && nrow(rsids) > 0L &&
+            !"ref_gen_allele" %in% names(sumstats_dt) &&
+            anyDuplicated(rsids$SNP) == 0L
+        if (by_match) {
+            rsids <- rsids[rsids$SNP %chin% sumstats_dt$SNP]
+        } else {
+            rsids <- rsids[unique(sumstats_dt$SNP), , nomatch = NULL]
+        }
         setkey_snp(rsids)
         setkey_snp(sumstats_dt)
         # Append reference genome to data and check matches to both A1 or A2
         # For each SNP, if ref genome matches A1, leave it (TRUE)
         # if ref genome matches A2, flip it (FALSE)
         # if ref genome doesn't match A1 or A2, leave it (TRUE)
-        sumstats_dt[rsids, ref_gen_allele := i.ref_allele]
+        if (by_match) {
+            sumstats_dt[, ref_gen_allele :=
+                rsids$ref_allele[data.table::chmatch(SNP, rsids$SNP)]]
+        } else {
+            sumstats_dt[rsids, ref_gen_allele := i.ref_allele]
+        }
         sumstats_dt[is.na(ref_gen_allele), match_type := TRUE]
         sumstats_dt[A1 == ref_gen_allele, match_type := TRUE]
         sumstats_dt[A2 == ref_gen_allele, match_type := FALSE]
