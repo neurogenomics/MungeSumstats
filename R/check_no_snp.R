@@ -78,11 +78,11 @@ check_no_snp <- function(sumstats_dt, path, ref_genome, snp_ids_are_rs_ids,
                 # with the alleles load_ref_genome_data infers, so the
                 # caller can reuse these rows in place of a snpsById lookup
                 gr_rsids <-
-                    BSgenome::snpsByOverlaps(SNP_LOC_DATA, ranges = gr_snp,
+                    snps_by_overlaps(SNP_LOC_DATA, ranges = gr_snp,
                         genome = ref_genome_bsgenome(ref_genome))
             } else {
                 gr_rsids <-
-                    BSgenome::snpsByOverlaps(SNP_LOC_DATA, ranges = gr_snp)
+                    snps_by_overlaps(SNP_LOC_DATA, ranges = gr_snp)
             }
             rsids <- data.table::setDT(data.frame(gr_rsids))
             if (isTRUE(return_ref)) {

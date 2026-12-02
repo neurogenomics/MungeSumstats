@@ -195,3 +195,64 @@ ref_genome_bsgenome <- function(ref_genome) {
         BSgenome.Hsapiens.NCBI.GRCh38::BSgenome.Hsapiens.NCBI.GRCh38
     }
 }
+
+#' Find SNPs by overlaps with fewer rowid lookups
+#'
+#' Returns exactly what \code{BSgenome::snpsByOverlaps(x, ranges,
+#' genome = genome)} returns. BSgenome reads every batch of the SNPlocs table
+#' that the ranges overlap together with the rsID of every row of those
+#' batches, then keeps only the rows that overlap the ranges. Here the
+#' batches are read without the rsIDs, the same overlap filter is applied,
+#' and the rsIDs are then taken for the kept rows only. Any other kind of
+#' \code{x}, or a BSgenome without the helpers this relies on, goes through
+#' \code{BSgenome::snpsByOverlaps}.
+#' @param x A SNPlocs object.
+#' @param ranges GRanges object of the positions to look up.
+#' @param genome NULL, or the BSgenome object used to infer the reference
+#' alleles.
+#' @return GPos object, as \code{BSgenome::snpsByOverlaps}.
+#' @noRd
+snps_by_overlaps <- function(x, ranges, genome = NULL) {
+    ns <- asNamespace("BSgenome")
+    helpers <- c("normarg_ranges", "get_rowids_env", "extract_rowids",
+                 ".as_naked_GPos", ".as_GPos")
+    helpers <- lapply(stats::setNames(helpers, helpers), function(h)
+        get0(h, envir = ns, mode = "function", inherits = FALSE))
+    if (!methods::is(x, "ODLT_SNPlocs") ||
+        any(vapply(helpers, is.null, logical(1)))) {
+        if (is.null(genome))
+            return(BSgenome::snpsByOverlaps(x, ranges = ranges))
+        return(BSgenome::snpsByOverlaps(x, ranges = ranges, genome = genome))
+    }
+    ranges <- helpers$normarg_ranges(ranges)
+    if (!is.null(genome)) {
+        genome <- BSgenome::getBSgenome(genome)
+        GenomeInfoDb::seqlevelsStyle(genome) <- "NCBI"
+    }
+    odlt <- x@snp_table
+    x_spatial_index <- BSgenome::spatialIndex(odlt)
+    x_seqinfo <- GenomeInfoDb::seqinfo(x_spatial_index)
+    hits <- GenomicRanges::findOverlaps(ranges, x_spatial_index,
+                                        maxgap = -1L, minoverlap = 0L)
+    batchidx <- sort(unique(S4Vectors::subjectHits(hits)))
+    df <- BSgenome::getBatchesFromOnDiskLongTable(odlt, batchidx,
+                                                  with.rowids = FALSE)
+    gpos0 <- helpers$.as_naked_GPos(df, x_seqinfo)
+    idx <- which(IRanges::overlapsAny(gpos0, ranges))
+    df <- df[idx, ]
+    prefill_rowids_cache(odlt)
+    rowids_env <- helpers$get_rowids_env(odlt)
+    if (length(ls(rowids_env)) != 0L) {
+        # the row of the whole table that each kept row is, as
+        # getBatchesFromOnDiskLongTable numbers the rows it reads
+        x_batchsizes <- BSgenome::batchsizes(odlt)
+        batch_start <- cumsum(as.numeric(x_batchsizes)) - x_batchsizes
+        sizes <- as.numeric(x_batchsizes[batchidx])
+        read_end <- cumsum(sizes)
+        k <- findInterval(idx, read_end, left.open = TRUE) + 1L
+        rowidx <- as.integer(batch_start[batchidx][k] +
+                                 (idx - (read_end[k] - sizes[k])))
+        df$rowids <- helpers$extract_rowids(rowids_env, rowidx)
+    }
+    helpers$.as_GPos(df, x_seqinfo, genome = genome)
+}
