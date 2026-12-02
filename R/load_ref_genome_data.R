@@ -141,8 +141,8 @@ snps_by_id <- function(x, ids, genome) {
         }
         df$rowids <- ids[found]
         x_seqinfo <- GenomeInfoDb::seqinfo(BSgenome::spatialIndex(odlt))
-        return(helpers$.as_GPos(df, x_seqinfo, drop.rs.prefix = TRUE,
-                                genome = genome))
+        return(as_gpos_with_alleles(helpers$.as_GPos, df, x_seqinfo,
+                                    drop.rs.prefix = TRUE, genome = genome))
     }
     prefill_rowids_cache(x@snp_table)
     rowids_env <- helpers$get_rowids_env(x@snp_table)
@@ -155,7 +155,8 @@ snps_by_id <- function(x, ids, genome) {
                                                with.rowids = FALSE)
     df$rowids <- ids[found]
     x_seqinfo <- GenomeInfoDb::seqinfo(BSgenome::spatialIndex(x@snp_table))
-    helpers$.as_GPos(df, x_seqinfo, drop.rs.prefix = TRUE, genome = genome)
+    as_gpos_with_alleles(helpers$.as_GPos, df, x_seqinfo,
+                         drop.rs.prefix = TRUE, genome = genome)
 }
 
 # Same result as BSgenome's lookup_rowids(rowids, rowids_env): for each id,
@@ -313,7 +314,8 @@ snps_by_overlaps <- function(x, ranges, genome = NULL) {
                          alleles = dbsnp_store_alleles(store, rows)),
                     x_seqnames[rows], NULL, nrows = length(rows))
         df$rowids <- dbsnp_store_rowids(store, rows)
-        return(helpers$.as_GPos(df, x_seqinfo, genome = genome))
+        return(as_gpos_with_alleles(helpers$.as_GPos, df, x_seqinfo,
+                                    genome = genome))
     }
     batchidx <- sort(unique(S4Vectors::subjectHits(hits)))
     df <- BSgenome::getBatchesFromOnDiskLongTable(odlt, batchidx,
@@ -345,5 +347,5 @@ snps_by_overlaps <- function(x, ranges, genome = NULL) {
             dbsnp_store_rowids(store, rowidx)
         }
     }
-    helpers$.as_GPos(df, x_seqinfo, genome = genome)
+    as_gpos_with_alleles(helpers$.as_GPos, df, x_seqinfo, genome = genome)
 }

@@ -12,6 +12,7 @@ SEXP C_store_overlap_rows(SEXP path, SEXP first, SEXP last, SEXP seq,
                           SEXP start, SEXP end);
 SEXP C_store_write_u32(SEXP path, SEXP tables);
 SEXP C_snp_sort_key(SEXP x);
+SEXP C_twobit_bases(SEXP path, SEXP names, SEXP group, SEXP pos);
 
 static const R_CallMethodDef call_methods[] = {
     {"C_store_rs_to_row", (DL_FUNC) &C_store_rs_to_row, 2},
@@ -23,6 +24,7 @@ static const R_CallMethodDef call_methods[] = {
     {"C_store_overlap_rows", (DL_FUNC) &C_store_overlap_rows, 6},
     {"C_store_write_u32", (DL_FUNC) &C_store_write_u32, 2},
     {"C_snp_sort_key", (DL_FUNC) &C_snp_sort_key, 1},
+    {"C_twobit_bases", (DL_FUNC) &C_twobit_bases, 4},
     {NULL, NULL, 0}
 };
 
