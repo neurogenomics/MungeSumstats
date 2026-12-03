@@ -234,7 +234,7 @@
                     )
                 gr_rsids <-
                     snps_by_overlaps(SNP_LOC_DATA, ranges = gr_snp)
-                rsids <- data.table::setDT(data.frame(gr_rsids))
+                rsids <- gpos_to_dt(gr_rsids)
                 data.table::setnames(rsids, "seqnames", "CHR1")
                 data.table::setnames(rsids, "pos", "BP1")
                 # in case there is CHR8 and chr8

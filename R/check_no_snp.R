@@ -84,7 +84,7 @@ check_no_snp <- function(sumstats_dt, path, ref_genome, snp_ids_are_rs_ids,
                 gr_rsids <-
                     snps_by_overlaps(SNP_LOC_DATA, ranges = gr_snp)
             }
-            rsids <- data.table::setDT(data.frame(gr_rsids))
+            rsids <- gpos_to_dt(gr_rsids)
             if (isTRUE(return_ref)) {
                 # a deep copy: rsids shares its column vectors with
                 # gr_rsids, and setkeyv below reorders them in place

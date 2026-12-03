@@ -51,8 +51,9 @@ check_on_ref_genome <-function(sumstats_dt,
             # keep the rows whose SNP is in sumstats_dt, first per SNP
             rsids_in <- rsids
             rsids <- rsids[rsids$SNP %chin% sumstats_dt$SNP]
-            #remove dups caused by indels non bi-alllelic SNPs
-            rsids <-unique(rsids,by="SNP")
+            #remove dups caused by indels non bi-alllelic SNPs (unique
+            #returns a copy when none repeats; the subset is already fresh)
+            if (anyDuplicated(rsids$SNP)) rsids <- unique(rsids, by = "SNP")
             setkey_snp(rsids)
             #if indels in dataset, don't check they are present on the ref 
             # genome as they won't be there
@@ -218,7 +219,8 @@ check_on_ref_genome <-function(sumstats_dt,
                 # every row is on the reference: return rsids as the
                 # join with sumstats_dt shapes it (with its columns)
                 rsids <- rsids_in[sumstats_dt, ,nomatch = NULL,on="SNP"]
-                rsids <-unique(rsids,by="SNP")
+                if (anyDuplicated(rsids$SNP))
+                    rsids <- unique(rsids, by = "SNP")
                 setkey_snp(rsids)
             }
             #join back indels
