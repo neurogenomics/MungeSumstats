@@ -20,6 +20,11 @@ SEXP C_all_ascii(SEXP x);
 SEXP C_snp_starts_rs(SEXP x);
 SEXP C_twobit_bases(SEXP path, SEXP names, SEXP group, SEXP pos);
 SEXP C_heap_headroom(SEXP bytes);
+SEXP C_vcf_open(SEXP dir, SEXP accessions);
+SEXP C_vcf_feed(SEXP xp, SEXP chunk);
+SEXP C_vcf_finish(SEXP xp);
+SEXP C_store_map_from_file(SEXP map_path, SEXP rs_path, SEXP size);
+SEXP C_store_drop_rows(SEXP paths, SEXP widths, SEXP drop);
 
 static const R_CallMethodDef call_methods[] = {
     {"C_store_rs_to_row", (DL_FUNC) &C_store_rs_to_row, 2},
@@ -38,6 +43,11 @@ static const R_CallMethodDef call_methods[] = {
     {"C_snp_starts_rs", (DL_FUNC) &C_snp_starts_rs, 1},
     {"C_twobit_bases", (DL_FUNC) &C_twobit_bases, 4},
     {"C_heap_headroom", (DL_FUNC) &C_heap_headroom, 1},
+    {"C_vcf_open", (DL_FUNC) &C_vcf_open, 2},
+    {"C_vcf_feed", (DL_FUNC) &C_vcf_feed, 2},
+    {"C_vcf_finish", (DL_FUNC) &C_vcf_finish, 1},
+    {"C_store_map_from_file", (DL_FUNC) &C_store_map_from_file, 3},
+    {"C_store_drop_rows", (DL_FUNC) &C_store_drop_rows, 3},
     {NULL, NULL, 0}
 };
 

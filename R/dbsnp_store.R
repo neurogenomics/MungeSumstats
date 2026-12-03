@@ -134,8 +134,12 @@ dbsnp_store_for <- function(x) {
         return(NULL)
     tryCatch({
         pkgname <- x@data_pkgname
-        version <- as.character(utils::packageVersion(pkgname))
-        dir <- dbsnp_store_path(dbsnp_store_root(), pkgname, version)
+        dir <- ncbi_store_dir_of(x)
+        version <- if (is.null(dir))
+            as.character(utils::packageVersion(pkgname)) else
+                ncbi_store_version
+        if (is.null(dir))
+            dir <- dbsnp_store_path(dbsnp_store_root(), pkgname, version)
         dbsnp_store_open(dir, x@snp_table, pkgname, version)
     },
     # one handler (see store_or_null)
@@ -145,6 +149,17 @@ dbsnp_store_for <- function(x) {
             message(conditionMessage(e), " No dbSNP store is used.")
         NULL
     })
+}
+
+# The store directory holding the table of 'x' when 'x' is a store built
+# from NCBI (ncbi_store_snplocs: its table is the store's "odlt"), else NULL.
+ncbi_store_dir_of <- function(x) {
+    odir <- x@snp_table@dirpath
+    if (!identical(basename(odir), "odlt")) return(NULL)
+    dir <- dirname(odir)
+    if (!grepl(paste0("_", ncbi_store_version, "$"), basename(dir)))
+        return(NULL)
+    dir
 }
 
 # Open the store in 'dir' if it was built from 'odlt' (package 'pkgname'

@@ -1,5 +1,21 @@
 ## CHANGES IN VERSION 1.21.4
 
+### New features
+* `prebuild_tables()` can build its dbSNP store from NCBI's dbSNP VCF, for a
+dbSNP release whose SNPlocs package is not installed. New arguments:
+`source` (`"auto"`, the default, uses the installed SNPlocs package and
+otherwise NCBI; `"snplocs"`; `"ncbi"`), `vcf` (a VCF already on disk; nothing
+is downloaded) and `download_dir`. The file's location is derived from the
+release and the genome build (`archive/b<release>/VCF/`, or
+`latest_release/VCF/` for the latest release); the download resumes after
+an interruption and is checked against NCBI's md5 sum where NCBI publishes
+one, otherwise against its size, with the gzip stream checked as it is read.
+The VCF is read by C code in bounded memory, keeping the single-nucleotide
+variants of chromosomes 1-22, X, Y and MT as the SNPlocs packages do. Such a
+store also holds a SNPlocs-style table, so `format_sumstats(dbSNP = <that
+release>)` and `load_snp_loc_data()` work without the SNPlocs package.
+Nothing is downloaded except by a call to `prebuild_tables()`.
+
 ### Bug fix
 * P-values below ~4.9e-324, the smallest number R can store, are set to 0. 
 This now gives a message rather than happening silently (#218):

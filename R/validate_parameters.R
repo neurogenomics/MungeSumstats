@@ -118,7 +118,8 @@ validate_parameters <- function(path,
                   as.integer(dbSNP),
                   build
               )
-            if (!requireNamespace(pkg_name, quietly=TRUE)) {
+            if (!requireNamespace(pkg_name, quietly=TRUE) &&
+                is.null(ncbi_snplocs_for(dbSNP, paste0("GRCh", build)))) {
                   stop("To use dbSNP=", dbSNP, " on GRCh", build,
                        ", please install the Bioconductor package '",
                        pkg_name, "'.", call. = FALSE)
