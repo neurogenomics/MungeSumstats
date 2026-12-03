@@ -84,8 +84,14 @@ check_chr <- function(sumstats_dt,
     log_files[[name]] <- save_path
   }
 
-  # Remove the SNPs identified above, if any
-  sumstats_dt <- sumstats_dt[!all_removed_rows]
+  # Remove the SNPs identified above, if any (with none, the not-join
+  # would only copy the table; it is kept as is when it has no key or
+  # index for the copy to change)
+  if (length(all_removed_rows) > 0L ||
+      !is.null(attr(sumstats_dt, "sorted")) ||
+      !is.null(attr(sumstats_dt, "index"))) {
+    sumstats_dt <- sumstats_dt[!all_removed_rows]
+  }
 
   return(list(sumstats_dt = sumstats_dt, log_files = log_files))
 }

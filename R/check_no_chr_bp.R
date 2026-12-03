@@ -93,8 +93,13 @@ check_no_chr_bp <- function(sumstats_dt,
                 paste0(check_save_out$log_folder, "/",
                        name, check_save_out$extension)
         }
-        sumstats_dt <- sumstats_dt[complete.cases(
-            sumstats_dt[, c("CHR", "BP")]), ]
+        has_chr_bp <- complete.cases(sumstats_dt[, c("CHR", "BP")])
+        # a subset that keeps every row would only copy the table (it keeps
+        # the key, and drops an index, which is then subset as before)
+        if (!all(has_chr_bp) || !is.null(attr(sumstats_dt, "index"))) {
+            sumstats_dt <- sumstats_dt[has_chr_bp, ]
+        }
+        rm(has_chr_bp)
         # move SNP, CHR, BP to start
         other_cols <-
             names(sumstats_dt)[!names(sumstats_dt) %in% c("SNP", "CHR", "BP")]

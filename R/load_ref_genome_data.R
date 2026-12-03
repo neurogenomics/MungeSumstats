@@ -112,8 +112,7 @@ snps_by_id <- function(x, ids, genome) {
                                   ifnotfound = "drop"))
     }
     user_rowids <- rs_ids_to_numbers(ids, helpers$ids2rowids)
-    genome <- BSgenome::getBSgenome(genome)
-    GenomeInfoDb::seqlevelsStyle(genome) <- "NCBI"
+    genome <- ncbi_styled_genome(genome)
     store <- dbsnp_store_for(x)
     as_df <- get0(".as_DataFrame", envir = ns, mode = "function",
                   inherits = FALSE)
@@ -288,8 +287,7 @@ snps_by_overlaps <- function(x, ranges, genome = NULL) {
     }
     ranges <- helpers$normarg_ranges(ranges)
     if (!is.null(genome)) {
-        genome <- BSgenome::getBSgenome(genome)
-        GenomeInfoDb::seqlevelsStyle(genome) <- "NCBI"
+        genome <- ncbi_styled_genome(genome)
     }
     odlt <- x@snp_table
     x_spatial_index <- BSgenome::spatialIndex(odlt)
@@ -345,4 +343,65 @@ snps_by_overlaps <- function(x, ranges, genome = NULL) {
         }
     }
     as_gpos_with_alleles(helpers$.as_GPos, df, x_seqinfo, genome = genome)
+}
+
+
+# The last genome styled by ncbi_styled_genome() and its result, reused when
+# the same (identical()) genome comes again. clear_genome_style_cache()
+# empties it.
+genome_style_cache <- new.env(parent = emptyenv())
+
+#' Clear the cache of ncbi_styled_genome()
+#' @return NULL, invisibly.
+#' @noRd
+clear_genome_style_cache <- function() {
+    rm(list = ls(genome_style_cache, all.names = TRUE),
+       envir = genome_style_cache)
+    invisible(NULL)
+}
+
+#' The genome with NCBI-style sequence names
+#'
+#' Returns what \code{BSgenome::getBSgenome(genome)} followed by
+#' \code{GenomeInfoDb::seqlevelsStyle(genome) <- "NCBI"} returns. For a
+#' genome whose name GenomeInfoDb has not registered (hs37d5), that setter
+#' asks UCSC's server for the name's chromosome sizes on every use and,
+#' failing that, renames by the character setter; when the character setter
+#' leaves the names unchanged, so does the setter on the genome, and both
+#' requests are skipped. The result for the last genome is kept for the
+#' session and reused when an identical() genome comes again.
+#' @param genome A BSgenome object or anything
+#' \code{BSgenome::getBSgenome} accepts.
+#' @return BSgenome object.
+#' @noRd
+ncbi_styled_genome <- function(genome) {
+    genome <- BSgenome::getBSgenome(genome)
+    input <- get0("input", envir = genome_style_cache, inherits = FALSE)
+    if (!is.null(input) && identical(input, genome))
+        return(get("output", envir = genome_style_cache, inherits = FALSE))
+    styled <- genome
+    if (!genome_style_is_noop(styled))
+        GenomeInfoDb::seqlevelsStyle(styled) <- "NCBI"
+    assign("input", genome, envir = genome_style_cache)
+    assign("output", styled, envir = genome_style_cache)
+    styled
+}
+
+# TRUE when GenomeInfoDb registers neither an NCBI assembly nor a UCSC genome
+# of the genome's (single) name and the character setter leaves its sequence
+# names as they are: then seqlevelsStyle<- on the genome changes nothing.
+genome_style_is_noop <- function(genome) {
+    nm <- unique(GenomeInfoDb::genome(genome))
+    if (length(nm) != 1L || is.na(nm))
+        return(FALSE)
+    if (nm %in% GenomeInfoDb::registered_NCBI_assemblies()$assembly ||
+        nm %in% GenomeInfoDb::registered_UCSC_genomes()$genome)
+        return(FALSE)
+    sl <- GenomeInfoDb::seqlevels(genome)
+    sl2 <- sl
+    ok <- tryCatch({
+        GenomeInfoDb::seqlevelsStyle(sl2) <- "NCBI"
+        TRUE
+    }, warning = function(w) FALSE, error = function(e) FALSE)
+    ok && identical(sl, sl2)
 }

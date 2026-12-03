@@ -38,7 +38,10 @@ check_on_ref_genome <-function(sumstats_dt,
         col_headers <- names(sumstats_dt)
         if ("SNP" %in% col_headers && !isFALSE(on_ref_genome)) {
             message("Ensuring all SNPs are on the reference genome.")
-            if (is.null(rsids)) {
+            # TRUE when rsids is the table loaded just below, which no
+            # caller holds, so it may be kept without a copy
+            rsids_own <- is.null(rsids)
+            if (rsids_own) {
                 rsids <- load_ref_genome_data(
                     snps = sumstats_dt$SNP,
                     ref_genome = ref_genome,
@@ -50,7 +53,14 @@ check_on_ref_genome <-function(sumstats_dt,
             # ensure rsids is up-to-date with filtered sumstats_dt:
             # keep the rows whose SNP is in sumstats_dt, first per SNP
             rsids_in <- rsids
-            rsids <- rsids[rsids$SNP %chin% sumstats_dt$SNP]
+            in_sumstats <- rsids$SNP %chin% sumstats_dt$SNP
+            # when every row is kept, the table is ours and has no index
+            # for the subset to drop, the subset would only copy it
+            if (!(rsids_own && all(in_sumstats) &&
+                  is.null(attr(rsids, "index")))) {
+                rsids <- rsids[in_sumstats]
+            }
+            rm(in_sumstats)
             #remove dups caused by indels non bi-alllelic SNPs (unique
             #returns a copy when none repeats; the subset is already fresh)
             if (anyDuplicated(rsids$SNP)) rsids <- unique(rsids, by = "SNP")
@@ -93,6 +103,8 @@ check_on_ref_genome <-function(sumstats_dt,
             }
             #indels already removed from sumstats_dt above
             num_bad_ids <- length(sumstats_dt$SNP)-length(rsids$SNP)
+            # TRUE once sumstats_dt is a fresh rbindlist result below
+            bound <- FALSE
             # check for SNPs not on ref genome
             if (num_bad_ids > 0) {
                 # reference rows check_no_snp found by position, if any
@@ -145,6 +157,7 @@ check_on_ref_genome <-function(sumstats_dt,
                     sumstats_dt <-
                         data.table::rbindlist(
                             list(sumstats_dt[on_ref], corrected_snp))
+                    bound <- TRUE
                 } else {
                     msg <- paste0(
                         formatC(num_bad_ids, big.mark = ","),
@@ -183,11 +196,15 @@ check_on_ref_genome <-function(sumstats_dt,
                     sumstats_dt <-
                             data.table::rbindlist(
                                     list(sumstats_dt, indel_dt))
+                    bound <- TRUE
                 }
                 #update rsid again since new SNP IDs: rsids already holds
                 #the reference row of every ID it shares with sumstats_dt,
                 #so look up only the IDs it lacks
-                rsids <- rsids[, rsids_cols, with = FALSE]
+                # (a plain copy when rsids already has exactly these
+                # columns in this order, and it is ours or a fresh subset)
+                if (!identical(names(rsids), rsids_cols))
+                    rsids <- rsids[, rsids_cols, with = FALSE]
                 # every row kept by on_ref has its ID in rsids, so the new
                 # IDs (in first-occurrence order) are those of the appended
                 # rows; match the few tail IDs against rsids$SNP without
@@ -232,10 +249,20 @@ check_on_ref_genome <-function(sumstats_dt,
                     rsids <- unique(rsids, by = "SNP")
                 setkey_snp(rsids)
             }
-            #join back indels
-            sumstats_dt <-
-                    data.table::rbindlist(
-                            list(sumstats_dt, indel_dt))
+            #join back indels: a fresh rbindlist result (no key, no
+            #index) gains nothing from binding an empty indel_dt whose
+            #columns, classes and levels it already has, so skip that copy
+            if (!(bound && nrow(indel_dt) == 0L &&
+                  (ncol(indel_dt) == 0L ||
+                   (identical(names(indel_dt), names(sumstats_dt)) &&
+                    identical(lapply(indel_dt, class),
+                              lapply(sumstats_dt, class)) &&
+                    identical(lapply(indel_dt, levels),
+                              lapply(sumstats_dt, levels)))))) {
+                sumstats_dt <-
+                        data.table::rbindlist(
+                                list(sumstats_dt, indel_dt))
+            }
         }
         return(list("sumstats_dt" = sumstats_dt,
                     "rsids" = rsids, 

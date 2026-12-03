@@ -116,15 +116,18 @@ check_allele_flip <- function(sumstats_dt, path,
         sumstats_dt[is.na(ref_gen_allele), match_type := TRUE]
         sumstats_dt[A1 == ref_gen_allele, match_type := TRUE]
         sumstats_dt[A2 == ref_gen_allele, match_type := FALSE]
+        # rows where neither allele matches the reference, evaluated once
+        # (NA where the reference allele is missing; a subset or count
+        # treats NA as FALSE, as the data.table subsets did)
+        no_match <- sumstats_dt$A1 != sumstats_dt$ref_gen_allele &
+            sumstats_dt$A2 != sumstats_dt$ref_gen_allele
+        n_no_match <- sum(no_match, na.rm = TRUE)
         # drop cases that don't match either
-        if (allele_flip_drop &&
-            nrow(sumstats_dt[A1 != ref_gen_allele &
-                A2 != ref_gen_allele, ]) > 0) {
+        if (allele_flip_drop && n_no_match > 0) {
             print_msg0 <-
                 paste0(
                     "There are ",
-                    formatC(nrow(sumstats_dt[A1 != ref_gen_allele &
-                        A2 != ref_gen_allele, ]), big.mark = ","),
+                    formatC(n_no_match, big.mark = ","),
                     " SNPs where neither A1 nor A2 match the reference genome.",
                     " These will be removed."
                 )
@@ -137,8 +140,7 @@ check_allele_flip <- function(sumstats_dt, path,
                     log_files = log_files
                 )
                 write_sumstats(
-                    sumstats_dt = sumstats_dt[(A1 != ref_gen_allele &
-                        A2 != ref_gen_allele), ],
+                    sumstats_dt = sumstats_dt[no_match %in% TRUE],
                     save_path =
                         paste0(
                             check_save_out$log_folder,
@@ -157,29 +159,33 @@ check_allele_flip <- function(sumstats_dt, path,
                     )
             }
             # keep SNPs not on the reference (NA ref_gen_allele), as above
-            sumstats_dt <- sumstats_dt[is.na(ref_gen_allele) |
-                !(A1 != ref_gen_allele & A2 != ref_gen_allele), ]
+            sumstats_dt <- sumstats_dt[is.na(sumstats_dt$ref_gen_allele) |
+                !no_match, ]
         } else {
-            sumstats_dt[
-                A1 != ref_gen_allele & A2 != ref_gen_allele,
-                match_type := TRUE
-            ]
+            sumstats_dt[which(no_match), match_type := TRUE]
         }
+        rm(no_match)
+        # rows to flip, found once and reused by row number, so the
+        # updates below make no join each; the lookup builds the same
+        # auto-index on match_type the per-update subsets built
+        flip <- sumstats_dt[match_type == FALSE, which = TRUE]
+        n_flip <- length(flip)
         # continue if flipping necessary
-        if (nrow(sumstats_dt[match_type == FALSE, ]) > 0) {
+        if (n_flip > 0) {
             print_msg <- paste0(
                 "There are ", 
-                formatC(nrow(sumstats_dt[match_type == FALSE, ]),
+                formatC(n_flip,
                         big.mark = ","),
                 " SNPs where A1 doesn't match the reference genome.",
                 "\nThese will be flipped with their effect columns."
             )
             message(print_msg)
             # swap A1 and A2 for those SNPs needing to be flipped
-            sumstats_dt[match_type == FALSE, tmp := A2]
-            sumstats_dt[match_type == FALSE, A2 := A1]
-            sumstats_dt[match_type == FALSE, A1 := tmp]
-            sumstats_dt[, tmp := NULL]
+            a2_flip <- sumstats_dt$A2[flip]
+            data.table::set(sumstats_dt, i = flip, j = "A2",
+                            value = sumstats_dt$A1[flip])
+            data.table::set(sumstats_dt, i = flip, j = "A1", value = a2_flip)
+            rm(a2_flip)
 
             # flip effect column(s) - BETA, OR, Z, log_odds, SIGNED_SUMSTAT, FRQ
             effect_columns <- c("BETA", "OR", "LOG_ODDS", "SIGNED_SUMSTAT")
@@ -207,19 +213,19 @@ check_allele_flip <- function(sumstats_dt, path,
                 "these values will not be exact down to the missing ",
                 "frequencies of the other\nalternative allele(s)."
             )
-            if (nrow(sumstats_dt[match_type == FALSE, ]) > 0 &&
+            if (n_flip > 0 &&
                 "FRQ" %in% effect_columns &&
                 !bi_allelic_filter && !flip_frq_as_biallelic) {
                 stop(stp_msg)
             }
             #if set flip_frq_as_biallelic = TRUE, let them know
-            if (nrow(sumstats_dt[match_type == FALSE, ]) > 0 &&
+            if (n_flip > 0 &&
                 "FRQ" %in% effect_columns &&
                 !bi_allelic_filter && flip_frq_as_biallelic) {
               print_msg <- paste0(
                 "Note: You have set flip_frq_as_biallelic to TRUE meaning of ",
                 "the ",
-                formatC(nrow(sumstats_dt[match_type == FALSE, ]),
+                formatC(n_flip,
                         big.mark = ","),
                 " SNPs to be flipped, ",
                 "any non-bi-allelic SNPs\nwill have their frequencies flipped ",
@@ -230,26 +236,20 @@ check_allele_flip <- function(sumstats_dt, path,
             }
             for (eff_i in effect_columns) { # set updates quicker for DT
                 # conversion done in case, VCF beta column may not be numeric
+                eff_val <- as.numeric(sumstats_dt[[eff_i]][flip])
                 if (eff_i == "FRQ") {
-                    sumstats_dt[
-                        match_type == FALSE,
-                        (eff_i) := (1 - as.numeric(get(eff_i)))
-                    ]
+                    eff_val <- 1 - eff_val
                 } else if(eff_i == "OR"){
-                    sumstats_dt[
-                        match_type == FALSE,
-                        (eff_i) := (1/as.numeric(get(eff_i)))
-                    ]
+                    eff_val <- 1/eff_val
                 }
                 else {
-                    sumstats_dt[
-                        match_type == FALSE,
-                        (eff_i) := as.numeric(get(eff_i)) * -1
-                    ]
+                    eff_val <- eff_val * -1
                 }
+                data.table::set(sumstats_dt, i = flip, j = eff_i,
+                                value = eff_val)
             }
             if (imputation_ind) {
-                sumstats_dt[match_type == FALSE, flipped := TRUE]
+                sumstats_dt[flip, flipped := TRUE]
             }
         }
         # remove extra created columns and return
