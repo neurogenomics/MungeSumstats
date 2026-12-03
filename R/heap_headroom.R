@@ -7,14 +7,17 @@
 #' pages are never touched and resident memory does not grow; while the
 #' caller keeps it, R sets its vector-heap trigger with it counted as alive,
 #' so the many table copies of one call fall between fewer collections.
-#' Returns \code{NULL} (nothing reserved) on Windows, for a size above
-#' \code{mem.maxVSize()} or one the system refuses.
+#' A size above half of \code{mem.maxVSize()}, or one the system refuses,
+#' is halved until it fits or falls below \code{k_min} times the input's
+#' size. Returns \code{NULL} (nothing reserved) on Windows or when no size
+#' down to that floor fits.
 #' @param path The \code{path} argument of \code{format_sumstats}.
 #' @param k Multiple of the input's size to reserve.
+#' @param k_min Smallest multiple tried when a larger one is refused.
 #' @return A raw vector to hold until the call returns, or \code{NULL}.
 #' @keywords internal
 #' @noRd
-heap_headroom <- function(path, k = 32) {
+heap_headroom <- function(path, k = 96, k_min = 32) {
     if (.Platform$OS.type != "unix") return(NULL)
     size <- if (is.data.frame(path)) {
         as.double(nrow(path)) * length(path) * 8
@@ -24,9 +27,20 @@ heap_headroom <- function(path, k = 32) {
     } else {
         NA_real_
     }
-    bytes <- k * size
-    if (is.na(bytes) || bytes < 1) return(NULL)
-    if (exists("mem.maxVSize", baseenv(), inherits = FALSE) &&
-        bytes >= mem.maxVSize() * 1048576 / 2) return(NULL)
-    tryCatch(.Call(C_heap_headroom, bytes), error = function(e) NULL)
+    if (is.na(size) || size * k_min < 1) return(NULL)
+    max_bytes <- if (exists("mem.maxVSize", baseenv(), inherits = FALSE)) {
+        mem.maxVSize() * 1048576 / 2
+    } else {
+        Inf
+    }
+    while (k >= k_min) {
+        bytes <- k * size
+        if (bytes < max_bytes) {
+            room <- tryCatch(.Call(C_heap_headroom, bytes),
+                             error = function(e) NULL)
+            if (!is.null(room)) return(room)
+        }
+        k <- k / 2
+    }
+    NULL
 }

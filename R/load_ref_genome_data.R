@@ -76,7 +76,7 @@ load_ref_genome_data <- function(snps,
             ids = snps,
             genome = genome
         )
-    }) 
+    }, gcFirst = FALSE)
     messager("BSgenome::snpsById done in",round(tm[[3]]),"seconds.")
      
     rsids <- gpos_to_dt(gr_rsids)
