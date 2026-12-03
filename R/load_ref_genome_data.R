@@ -123,26 +123,33 @@ snps_by_id <- function(x, ids, genome) {
     if (!is.null(store) && !is.null(as_df)) {
         # The store (prebuild_tables) holds the rows of the same table: each
         # id's row from its rs -> row map, then the rows' pos and alleles,
-        # and their seqnames as getRowsFromOnDiskLongTable makes them.
+        # and their seqnames as getRowsFromOnDiskLongTable makes them. If
+        # the store cannot be read, the package's table is read below.
         odlt <- x@snp_table
-        rowidx <- dbsnp_store_rows(store, user_rowids)
-        found <- !is.na(rowidx)
-        rows <- rowidx[found]
-        if (length(rows) == 0L) {
-            df <- BSgenome::getRowsFromOnDiskLongTable(odlt, rows,
-                                                       with.rowids = FALSE)
-        } else {
-            x_seqnames <- S4Vectors::rep.int(
-                GenomeInfoDb::seqnames(BSgenome::spatialIndex(odlt)),
-                BSgenome::batchsizes(odlt))
-            df <- as_df(list(pos = dbsnp_store_pos(store, rows),
-                             alleles = dbsnp_store_alleles(store, rows)),
-                        x_seqnames[rows], NULL, nrows = length(rows))
+        df <- store_or_null({
+            rowidx <- dbsnp_store_rows(store, user_rowids)
+            found <- !is.na(rowidx)
+            rows <- rowidx[found]
+            if (length(rows) == 0L) {
+                df <- BSgenome::getRowsFromOnDiskLongTable(
+                    odlt, rows, with.rowids = FALSE)
+            } else {
+                x_seqnames <- S4Vectors::rep.int(
+                    GenomeInfoDb::seqnames(BSgenome::spatialIndex(odlt)),
+                    BSgenome::batchsizes(odlt))
+                df <- as_df(list(pos = dbsnp_store_pos(store, rows),
+                                 alleles = dbsnp_store_alleles(store, rows)),
+                            x_seqnames[rows], NULL, nrows = length(rows))
+            }
+            df$rowids <- ids[found]
+            df
+        }, store)
+        if (!is.null(df)) {
+            x_seqinfo <- GenomeInfoDb::seqinfo(BSgenome::spatialIndex(odlt))
+            return(as_gpos_with_alleles(helpers$.as_GPos, df, x_seqinfo,
+                                        drop.rs.prefix = TRUE,
+                                        genome = genome))
         }
-        df$rowids <- ids[found]
-        x_seqinfo <- GenomeInfoDb::seqinfo(BSgenome::spatialIndex(odlt))
-        return(as_gpos_with_alleles(helpers$.as_GPos, df, x_seqinfo,
-                                    drop.rs.prefix = TRUE, genome = genome))
     }
     prefill_rowids_cache(x@snp_table)
     rowids_env <- helpers$get_rowids_env(x@snp_table)
@@ -181,6 +188,15 @@ rsids_from_store <- function(x, ids, genome) {
     if (is.null(store)) return(NULL)
     user_rowids <- rs_ids_to_numbers(ids, get("ids2rowids", envir = ns))
     genome <- ncbi_styled_genome(genome)
+    # a store that cannot be read gives NULL, and the caller snps_by_id
+    store_or_null(rsids_from_store_rows(x, ids, genome, store, user_rowids),
+                  store)
+}
+
+# rsids_from_store's reads of 'store', for the rs numbers 'user_rowids' of
+# 'ids'.
+#' @noRd
+rsids_from_store_rows <- function(x, ids, genome, store, user_rowids) {
     rowidx <- dbsnp_store_rows(store, user_rowids)
     found <- !is.na(rowidx)
     rows <- rowidx[found]
@@ -277,9 +293,12 @@ lookup_rowids_inverted <- function(rowids, rowids_env, keys) {
         hit <- which(!is.na(m))
         list(hit = hit, m = m[hit])
     }
+    # Forking after OpenMP (e.g. data.table::fread) can deadlock on some
+    # systems, so mclapply is opt-in via MungeSumstats.fork_rowids_lookup.
     cores <- min(length(keys), data.table::getDTthreads())
     hits <- NULL
-    if (cores > 1L && .Platform$OS.type != "windows") {
+    if (isTRUE(getOption("MungeSumstats.fork_rowids_lookup", FALSE)) &&
+        cores > 1L && .Platform$OS.type != "windows") {
         hits <- tryCatch(
             parallel::mclapply(keys, scan_table, mc.cores = cores,
                                mc.preschedule = FALSE),
@@ -379,18 +398,24 @@ snps_by_overlaps <- function(x, ranges, genome = NULL) {
     store <- dbsnp_store_for(x)
     as_df <- get0(".as_DataFrame", envir = ns, mode = "function",
                   inherits = FALSE)
-    rows <- if (is.null(store) || is.null(as_df)) NULL else
-        dbsnp_store_overlap_rows(store, ranges, x_seqinfo)
-    if (!is.null(rows)) {
-        # the rows which(overlapsAny(gpos0, ranges)) keeps below, in the same
-        # ascending order, and their columns as the batches give them
-        x_seqnames <- S4Vectors::rep.int(
-            GenomeInfoDb::seqnames(x_spatial_index),
-            BSgenome::batchsizes(odlt))
-        df <- as_df(list(pos = dbsnp_store_pos(store, rows),
-                         alleles = dbsnp_store_alleles(store, rows)),
-                    x_seqnames[rows], NULL, nrows = length(rows))
-        df$rowids <- dbsnp_store_rowids(store, rows)
+    # the rows which(overlapsAny(gpos0, ranges)) keeps below, in the same
+    # ascending order, and their columns as the batches give them; NULL
+    # when the store cannot answer, or cannot be read, and the batches are
+    # read below
+    df <- if (is.null(store) || is.null(as_df)) NULL else store_or_null({
+        rows <- dbsnp_store_overlap_rows(store, ranges, x_seqinfo)
+        if (!is.null(rows)) {
+            x_seqnames <- S4Vectors::rep.int(
+                GenomeInfoDb::seqnames(x_spatial_index),
+                BSgenome::batchsizes(odlt))
+            df <- as_df(list(pos = dbsnp_store_pos(store, rows),
+                             alleles = dbsnp_store_alleles(store, rows)),
+                        x_seqnames[rows], NULL, nrows = length(rows))
+            df$rowids <- dbsnp_store_rowids(store, rows)
+            df
+        }
+    }, store)
+    if (!is.null(df)) {
         return(as_gpos_with_alleles(helpers$.as_GPos, df, x_seqinfo,
                                     genome = genome))
     }
@@ -400,11 +425,8 @@ snps_by_overlaps <- function(x, ranges, genome = NULL) {
     gpos0 <- helpers$.as_naked_GPos(df, x_seqinfo)
     idx <- which(IRanges::overlapsAny(gpos0, ranges))
     df <- df[idx, ]
-    if (!is.null(store)) {
-        # the rsIDs of the kept rows from the store (prebuild_tables), in
-        # place of loading every rowid table
-        rowids_env <- NULL
-    } else {
+    rowids_env <- NULL
+    if (is.null(store)) {
         prefill_rowids_cache(odlt)
         rowids_env <- helpers$get_rowids_env(odlt)
     }
@@ -418,11 +440,20 @@ snps_by_overlaps <- function(x, ranges, genome = NULL) {
         k <- findInterval(idx, read_end, left.open = TRUE) + 1L
         rowidx <- as.integer(batch_start[batchidx][k] +
                                  (idx - (read_end[k] - sizes[k])))
-        df$rowids <- if (is.null(store)) {
-            helpers$extract_rowids(rowids_env, rowidx)
-        } else {
-            dbsnp_store_rowids(store, rowidx)
+        # the rsIDs of the kept rows from the store (prebuild_tables), in
+        # place of loading every rowid table; from those tables when there
+        # is no store or it cannot be read
+        rowids <- if (is.null(store)) NULL else
+            store_or_null(dbsnp_store_rowids(store, rowidx), store)
+        if (is.null(rowids)) {
+            if (is.null(rowids_env)) {
+                prefill_rowids_cache(odlt)
+                rowids_env <- helpers$get_rowids_env(odlt)
+            }
+            if (length(ls(rowids_env)) != 0L)
+                rowids <- helpers$extract_rowids(rowids_env, rowidx)
         }
+        if (!is.null(rowids)) df$rowids <- rowids
     }
     as_gpos_with_alleles(helpers$.as_GPos, df, x_seqinfo, genome = genome)
 }

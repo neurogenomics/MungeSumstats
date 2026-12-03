@@ -41,3 +41,19 @@ SEXP C_rs_tail_number(SEXP x, SEXP need_rs)
     UNPROTECT(1);
     return out;
 }
+
+/* TRUE when every element of the character vector x is NA or ASCII (R's
+ * own flag on each string, no scan of its bytes). Base R's regex functions
+ * convert non-ASCII strings and warn on any that are not valid in their
+ * encoding, which startsWith() and the plain-rsID pass above do not, so the
+ * R side runs the regex itself whenever this is FALSE. */
+SEXP C_all_ascii(SEXP x)
+{
+    if (TYPEOF(x) != STRSXP) error("x must be a character vector");
+    R_xlen_t n = XLENGTH(x);
+    for (R_xlen_t i = 0; i < n; i++) {
+        SEXP s = STRING_ELT(x, i);
+        if (s != NA_STRING && !charIsASCII(s)) return ScalarLogical(FALSE);
+    }
+    return ScalarLogical(TRUE);
+}

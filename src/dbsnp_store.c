@@ -28,10 +28,19 @@ typedef struct {
     size_t len;
 } store_map;
 
+/* Validate a single non-NA character path and return its C string. */
+static const char *check_path(SEXP path)
+{
+    if (TYPEOF(path) != STRSXP || XLENGTH(path) != 1 ||
+        STRING_ELT(path, 0) == NA_STRING)
+        Rf_error("dbSNP store: path must be a single non-NA string");
+    return CHAR(STRING_ELT(path, 0));
+}
+
 /* Map 'path' read-only; on failure stop with the reason. */
 static void map_file(SEXP path, store_map *m)
 {
-    const char *p = CHAR(STRING_ELT(path, 0));
+    const char *p = check_path(path);
     int fd = open(p, O_RDONLY);
     if (fd < 0)
         Rf_error("dbSNP store: cannot open '%s': %s", p, strerror(errno));
@@ -273,6 +282,9 @@ SEXP C_store_overlap_rows(SEXP path, SEXP first, SEXP last, SEXP seq,
         TYPEOF(start) != INTSXP || TYPEOF(end) != INTSXP ||
         XLENGTH(start) != n || XLENGTH(end) != n)
         Rf_error("dbSNP store: invalid arguments to the overlap search");
+    /* Allocate before mapping so an R_alloc error cannot leak the mmap. */
+    row_run *runs = (row_run *) R_alloc(n > 0 ? (size_t) n : 1,
+                                        sizeof(row_run));
     store_map m;
     map_file(path, &m);
     size_t nrow = m.len / sizeof(int32_t);
@@ -284,8 +296,6 @@ SEXP C_store_overlap_rows(SEXP path, SEXP first, SEXP last, SEXP seq,
             Rf_error("dbSNP store: a sequence's rows are outside the store");
         }
     }
-    row_run *runs = (row_run *) R_alloc(n > 0 ? (size_t) n : 1,
-                                        sizeof(row_run));
     size_t nrun = 0;
     const int *sq = INTEGER(seq), *st = INTEGER(start), *en = INTEGER(end);
     for (R_xlen_t i = 0; i < n; i++) {
@@ -339,18 +349,19 @@ SEXP C_store_overlap_rows(SEXP path, SEXP first, SEXP last, SEXP seq,
  * number of values written. */
 SEXP C_store_write_u32(SEXP path, SEXP tables)
 {
-    const char *p = CHAR(STRING_ELT(path, 0));
+    const char *p = check_path(path);
     R_xlen_t ntab = XLENGTH(tables);
     for (R_xlen_t k = 0; k < ntab; k++) {
         SEXP t = VECTOR_ELT(tables, k);
         if (TYPEOF(t) != INTSXP && TYPEOF(t) != REALSXP)
             Rf_error("dbSNP store: rowid table %d is not numeric", (int) k + 1);
     }
+    /* Allocate buffer before fopen so an R_alloc error cannot leak f. */
+    enum { BUF = 1 << 16 };
+    uint32_t *buf = (uint32_t *) R_alloc(BUF, sizeof(uint32_t));
     FILE *f = fopen(p, "wb");
     if (f == NULL)
         Rf_error("dbSNP store: cannot create '%s': %s", p, strerror(errno));
-    enum { BUF = 1 << 16 };
-    uint32_t *buf = (uint32_t *) R_alloc(BUF, sizeof(uint32_t));
     size_t nbuf = 0;
     double written = 0;
     const char *why = NULL;
@@ -399,7 +410,7 @@ SEXP C_store_write_u32(SEXP path, SEXP tables)
  * twice. Returns the number of rows written. */
 SEXP C_store_build_map(SEXP path, SEXP tables, SEXP size)
 {
-    const char *p = CHAR(STRING_ELT(path, 0));
+    const char *p = check_path(path);
     double dsize = Rf_asReal(size);
     /* rs numbers 0..4294967295, as rs_by_row holds them */
     if (!(dsize >= 1) || dsize > 4294967296.0)

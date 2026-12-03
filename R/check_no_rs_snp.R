@@ -31,6 +31,9 @@
       #If SNP present, make sure it isn't a proxy for CHR:bp
       #RS ID should be all numeric or should start with rs and then be numeric
       snps <- sumstats_dt$SNP
+      # ids that are not all ASCII take grep() below where it was, for its
+      # warnings on ids not valid in their encoding
+      snp_ascii <- !is.character(snps) || snp_ids_ascii(snps)
       snp_check <- snp_tail_is_numeric(snps)
       #this won't catch chr:bp when chr is just number i.e. 1:123456789
       #so second check needed
@@ -70,8 +73,9 @@
         # is_rs and has_colon still describe SNP: the NA_ ids above neither
         # start with rs nor hold ":"; they hold until a branch below
         # rebuilds sumstats_dt
-        snp_same <- TRUE
-        miss_rs <- sumstats_dt[!snp_check3, ]
+        snp_same <- snp_ascii
+        miss_rs <- if (snp_same) sumstats_dt[!snp_check3, ] else
+            sumstats_dt[!grep("^rs", SNP), ]
         # first case is something other than rs id and chr:bp - impute SNP
         # second case is chr:bp together - impute SNP for these
         miss_rs_chr_bp <- miss_rs[grep(":", SNP),] 

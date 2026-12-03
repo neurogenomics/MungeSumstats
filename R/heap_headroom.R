@@ -1,3 +1,10 @@
+# The cap on heap_headroom()'s block when option
+# MungeSumstats.heap_headroom_max_bytes is not set: Inf, no cap (the block is
+# never written, so it takes address space, not memory). A finite number of
+# bytes here (2 * 1024^3 for 2 GiB) caps every call that does not set the
+# option.
+heap_headroom_max_bytes_default <- Inf
+
 #' Room on R's vector heap for one call
 #'
 #' A raw vector of \code{k} times the input's size in doubles
@@ -7,6 +14,9 @@
 #' pages are never touched and resident memory does not grow; while the
 #' caller keeps it, R sets its vector-heap trigger with it counted as alive,
 #' so the many table copies of one call fall between fewer collections.
+#' The size is capped at option \code{MungeSumstats.heap_headroom_max_bytes}
+#' when it is set (no cap by default, \code{heap_headroom_max_bytes_default};
+#' a non-numeric or sub-byte value reserves nothing).
 #' A size above half of \code{mem.maxVSize()}, or one the system refuses,
 #' is halved until it fits or falls below \code{k_min} times the input's
 #' size. Returns \code{NULL} (nothing reserved) on Windows or when no size
@@ -19,6 +29,10 @@
 #' @noRd
 heap_headroom <- function(path, k = 96, k_min = 32) {
     if (.Platform$OS.type != "unix") return(NULL)
+    max_bytes <- getOption("MungeSumstats.heap_headroom_max_bytes",
+                           heap_headroom_max_bytes_default)
+    if (!is.numeric(max_bytes) || length(max_bytes) != 1L ||
+        is.na(max_bytes) || max_bytes < 1) return(NULL)
     size <- if (is.data.frame(path)) {
         as.double(nrow(path)) * length(path) * 8
     } else if (is.character(path) && length(path) == 1L &&
@@ -28,14 +42,17 @@ heap_headroom <- function(path, k = 96, k_min = 32) {
         NA_real_
     }
     if (is.na(size) || size * k_min < 1) return(NULL)
-    max_bytes <- if (exists("mem.maxVSize", baseenv(), inherits = FALSE)) {
+    vsize_limit <- if (exists("mem.maxVSize", baseenv(), inherits = FALSE)) {
         mem.maxVSize() * 1048576 / 2
     } else {
         Inf
     }
+    tried <- NA_real_
     while (k >= k_min) {
-        bytes <- k * size
-        if (bytes < max_bytes) {
+        bytes <- min(k * size, as.double(max_bytes))
+        if (bytes >= 1 && bytes < vsize_limit &&
+            !identical(bytes, tried)) {
+            tried <- bytes
             room <- tryCatch(.Call(C_heap_headroom, bytes),
                              error = function(e) NULL)
             if (!is.null(room)) return(room)

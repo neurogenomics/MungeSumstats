@@ -15,6 +15,10 @@ check_row_snp <- function(sumstats_dt, path, log_folder_ind, check_save_out,
     # rows whose id starts with "rs", as grep("^rs", SNP) gives them
     is_rs <- snp_starts_rs(sumstats_dt[["SNP"]])
     rs_rows <- which(is_rs)
+    # ids that are not all ASCII: grep() again at each place it ran, for
+    # its warnings on ids not valid in their encoding
+    regrep <- is.character(sumstats_dt[["SNP"]]) &&
+        !snp_ids_ascii(sumstats_dt[["SNP"]])
     num_bad_ids <- nrow(sumstats_dt) - length(rs_rows)
     if (num_bad_ids > 0) {
         stop_msg <- paste0(
@@ -35,6 +39,7 @@ check_row_snp <- function(sumstats_dt, path, log_folder_ind, check_save_out,
             name <- "snp_missing_rs"
             name <- get_unique_name_log_file(name = name,
                                              log_files = log_files)
+            if (regrep) rs_rows <- grep("^rs", sumstats_dt[["SNP"]])
             write_sumstats(
                 sumstats_dt = sumstats_dt[!rs_rows, ],
                 save_path =
@@ -52,6 +57,7 @@ check_row_snp <- function(sumstats_dt, path, log_folder_ind, check_save_out,
                 paste0(check_save_out$log_folder, "/",
                        name, check_save_out$extension)
         }
+        if (regrep) rs_rows <- grep("^rs", sumstats_dt[["SNP"]])
         sumstats_dt <- sumstats_dt[rs_rows, ]
 
         return(list("sumstats_dt" = sumstats_dt, "log_files" = log_files))

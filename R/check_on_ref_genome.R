@@ -59,7 +59,7 @@ check_on_ref_genome <-function(sumstats_dt,
             # and no SNP repeats: the membership test and the duplicate
             # check are skipped for it
             in_sumstats <- if (rsids_own) rep_len(TRUE, nrow(rsids)) else
-                rsids$SNP %chin% sumstats_dt$SNP
+                snp_in(rsids$SNP, sumstats_dt$SNP)
             # when every row is kept, the table is ours and has no index
             # for the subset to drop, the subset would only copy it
             if (!(rsids_own && all(in_sumstats) &&
@@ -78,7 +78,7 @@ check_on_ref_genome <-function(sumstats_dt,
                 setkey_snp(sumstats_dt)
                 # which rows' SNP is on the reference: one membership test
                 # reused for every split below
-                on_ref <- sumstats_dt$SNP %chin% rsids$SNP
+                on_ref <- snp_in(sumstats_dt$SNP, rsids$SNP)
                 #check if not pres in ref first
                 indel_dt <- sumstats_dt[!on_ref]
                 #also check >1 character in A1 A2, use this to define indel
@@ -105,7 +105,7 @@ check_on_ref_genome <-function(sumstats_dt,
             }else{
                     # join using SNP
                     setkey_snp(sumstats_dt)
-                    on_ref <- sumstats_dt$SNP %chin% rsids$SNP
+                    on_ref <- snp_in(sumstats_dt$SNP, rsids$SNP)
                     indel_dt <- data.table::data.table()
             }
             #indels already removed from sumstats_dt above

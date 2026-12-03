@@ -63,7 +63,7 @@ check_bi_allelic <-
                 is_bad_id <- is_bad_full[kept]
             } else {
                 if (rsids_by_snp) {
-                    rsids <- rsids[rsids$SNP %chin% sumstats_dt$SNP]
+                    rsids <- rsids[snp_in(rsids$SNP, sumstats_dt$SNP)]
                 } else {
                     rsids <- rsids[unique(sumstats_dt$SNP), , nomatch = NULL]
                 }
@@ -94,8 +94,8 @@ check_bi_allelic <-
                     bad_snps <- unique(rsids$SNP[is_bad_id])
                     # rows of the bad SNPs by membership; the keyed join is
                     # kept when a bad SNP has no row (it writes an NA row)
-                    is_bad <- sumstats_dt$SNP %chin% bad_snps
-                    by_member <- all(bad_snps %chin% sumstats_dt$SNP)
+                    is_bad <- snp_in(sumstats_dt$SNP, bad_snps)
+                    by_member <- all(snp_in(bad_snps, sumstats_dt$SNP))
                 }
                 # remove rows not bi-allelic
                 # If user wants log, save it to there

@@ -17,6 +17,9 @@
 #include <stdint.h>
 #include <string.h>
 #include <limits.h>
+#ifndef _WIN32
+#include <sys/types.h>             /* off_t */
+#endif
 
 #define TWOBIT_SIG 0x1A412743u
 #define TWOBIT_WIN 65536
@@ -34,8 +37,18 @@ static uint32_t bswap32(uint32_t x)
 
 static int tb_seek(tb_file *t, uint64_t off)
 {
-    if (off > (uint64_t) LONG_MAX) return -1;
-    return fseek(t->f, (long) off, SEEK_SET);
+#ifdef _WIN32
+    if (off > (uint64_t) INT64_MAX) return -1;
+    return _fseeki64(t->f, (__int64) off, SEEK_SET);
+#else
+    /* off_t may be 32 bits (32-bit systems without large-file support):
+     * refuse an offset that does not survive the conversion, so the caller
+     * returns NULL and BSgenome's reader is used. */
+    if (off > (uint64_t) INT64_MAX) return -1;
+    off_t o = (off_t) off;
+    if (o < 0 || (uint64_t) o != off) return -1;
+    return fseeko(t->f, o, SEEK_SET);
+#endif
 }
 
 static int tb_u32(tb_file *t, uint32_t *v)
@@ -142,10 +155,12 @@ static int tb_one_sequence(tb_file *t, uint64_t off, tb_query *q, size_t nq,
 SEXP C_twobit_bases(SEXP path, SEXP names, SEXP group, SEXP pos)
 {
     if (TYPEOF(path) != STRSXP || XLENGTH(path) != 1 ||
+        STRING_ELT(path, 0) == NA_STRING ||
         TYPEOF(names) != STRSXP || TYPEOF(group) != INTSXP ||
         TYPEOF(pos) != INTSXP || XLENGTH(group) != XLENGTH(pos))
         return R_NilValue;
     R_xlen_t n = XLENGTH(pos);
+    if (n > INT_MAX) return R_NilValue;
     int ng = LENGTH(names);
     const int *g = INTEGER(group), *ps = INTEGER(pos);
     for (R_xlen_t i = 0; i < n; i++)
@@ -153,24 +168,32 @@ SEXP C_twobit_bases(SEXP path, SEXP names, SEXP group, SEXP pos)
             ps[i] == NA_INTEGER || ps[i] < 1)
             return R_NilValue;
 
+    /* Allocate all R-managed memory before fopen so an R error cannot leak t.f. */
+    uint64_t *offs = (uint64_t *) R_alloc((size_t) ng + 1, sizeof(uint64_t));
+    int *found = (int *) R_alloc((size_t) ng + 1, sizeof(int));
+    R_xlen_t *start = (R_xlen_t *) R_alloc((size_t) ng + 1, sizeof(R_xlen_t));
+    tb_query *q = (tb_query *) R_alloc((size_t) n + 1, sizeof(tb_query));
+    R_xlen_t *fill = (R_xlen_t *) R_alloc((size_t) ng + 1, sizeof(R_xlen_t));
+    SEXP ans = PROTECT(Rf_allocVector(INTSXP, n));
+    int *out = INTEGER(ans);
+
     tb_file t;
     t.f = fopen(CHAR(STRING_ELT(path, 0)), "rb");
-    if (t.f == NULL) return R_NilValue;
+    if (t.f == NULL) { UNPROTECT(1); return R_NilValue; }
     t.swap = 0;
     uint32_t sig, version, count, reserved;
-    if (tb_u32(&t, &sig) != 0) { fclose(t.f); return R_NilValue; }
+    if (tb_u32(&t, &sig) != 0) { fclose(t.f); UNPROTECT(1); return R_NilValue; }
     if (sig != TWOBIT_SIG) {
-        if (bswap32(sig) != TWOBIT_SIG) { fclose(t.f); return R_NilValue; }
+        if (bswap32(sig) != TWOBIT_SIG) { fclose(t.f); UNPROTECT(1); return R_NilValue; }
         t.swap = 1;
     }
     if (tb_u32(&t, &version) != 0 || version > 1 ||
         tb_u32(&t, &count) != 0 || tb_u32(&t, &reserved) != 0) {
         fclose(t.f);
+        UNPROTECT(1);
         return R_NilValue;
     }
     /* the offset of each queried sequence, from the index */
-    uint64_t *offs = (uint64_t *) R_alloc((size_t) ng + 1, sizeof(uint64_t));
-    int *found = (int *) R_alloc((size_t) ng + 1, sizeof(int));
     for (int j = 0; j < ng; j++) found[j] = 0;
     char name[256];
     for (uint32_t i = 0; i < count; i++) {
@@ -178,6 +201,7 @@ SEXP C_twobit_bases(SEXP path, SEXP names, SEXP group, SEXP pos)
         if (len == EOF || (len > 0 &&
                            fread(name, 1, (size_t) len, t.f) != (size_t) len)) {
             fclose(t.f);
+            UNPROTECT(1);
             return R_NilValue;
         }
         name[len] = '\0';
@@ -186,13 +210,14 @@ SEXP C_twobit_bases(SEXP path, SEXP names, SEXP group, SEXP pos)
         if (version == 1) {
             if (tb_u32(&t, &lo) != 0 || tb_u32(&t, &hi) != 0) {
                 fclose(t.f);
+                UNPROTECT(1);
                 return R_NilValue;
             }
             /* 64-bit offsets: low word first in little-endian files */
             off = t.swap ? (((uint64_t) lo << 32) | hi) :
                 (((uint64_t) hi << 32) | lo);
         } else {
-            if (tb_u32(&t, &lo) != 0) { fclose(t.f); return R_NilValue; }
+            if (tb_u32(&t, &lo) != 0) { fclose(t.f); UNPROTECT(1); return R_NilValue; }
             off = lo;
         }
         for (int j = 0; j < ng; j++) {
@@ -205,25 +230,21 @@ SEXP C_twobit_bases(SEXP path, SEXP names, SEXP group, SEXP pos)
         }
     }
     /* the queries grouped by sequence (counting sort, stable) */
-    R_xlen_t *start = (R_xlen_t *) R_alloc((size_t) ng + 1, sizeof(R_xlen_t));
     for (int j = 0; j <= ng; j++) start[j] = 0;
     for (R_xlen_t i = 0; i < n; i++) start[g[i]]++;
     for (int j = 1; j <= ng; j++) start[j] += start[j - 1];
     for (int j = 0; j < ng; j++)
         if (start[j + 1] > start[j] && !found[j]) {
             fclose(t.f);
+            UNPROTECT(1);
             return R_NilValue;
         }
-    tb_query *q = (tb_query *) R_alloc((size_t) n + 1, sizeof(tb_query));
-    R_xlen_t *fill = (R_xlen_t *) R_alloc((size_t) ng + 1, sizeof(R_xlen_t));
     for (int j = 0; j < ng; j++) fill[j] = start[j];
     for (R_xlen_t i = 0; i < n; i++) {
         R_xlen_t at = fill[g[i] - 1]++;
         q[at].pos0 = (uint32_t) (ps[i] - 1);
         q[at].row = (int) i;
     }
-    SEXP ans = PROTECT(Rf_allocVector(INTSXP, n));
-    int *out = INTEGER(ans);
     for (int j = 0; j < ng; j++) {
         size_t nq = (size_t) (start[j + 1] - start[j]);
         if (nq == 0) continue;

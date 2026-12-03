@@ -65,7 +65,9 @@ not_plain_rs_rows <- function(snps) {
 #' a pattern no plain rsID can match (one that needs punctuation, a space,
 #' or an "rs" after the first character): plain ids are FALSE without
 #' being searched. Plain ids are ASCII, so leaving them out does not change
-#' how grepl treats the encodings of the others.
+#' how grepl treats the encodings of the others. When some id is not ASCII,
+#' every id is searched with the pattern as a regular expression, as
+#' \code{grep} searched them, so that its warnings come as they did.
 #' @param pattern Pattern for grepl.
 #' @param snps SNP ids.
 #' @param rows not_plain_rs_rows(snps); NULL searches every id.
@@ -75,6 +77,10 @@ not_plain_rs_rows <- function(snps) {
 #' @noRd
 grepl_not_plain_rs <- function(pattern, snps, rows, fixed = FALSE) {
     if (is.null(rows)) return(grepl(pattern, snps, fixed = fixed))
+    # ids that are not all ASCII: every id through the regex, as grep() did,
+    # with its warnings on ids not valid in their encoding (the fixed
+    # patterns used here hold no regex metacharacter, so they match alike)
+    if (!snp_ids_ascii(snps)) return(grepl(pattern, snps))
     out <- logical(length(snps))
     if (length(rows)) {
         out[rows] <- grepl(pattern, snps[rows], fixed = fixed)

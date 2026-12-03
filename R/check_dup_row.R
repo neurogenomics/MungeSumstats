@@ -27,6 +27,7 @@ check_dup_row <- function(sumstats_dt,
   # Try to remove duplicated Positions
   if (identical(data.table::key(sumstats_dt), "SNP") &&
       identical(dup_cols, c("SNP", "CHR", "BP", "A1", "A2")) &&
+      all(dup_cols %in% names(sumstats_dt)) &&
       anyDuplicated(sumstats_dt$SNP) == 0L) {
     # Keyed by SNP with every SNP distinct: the rows are already in the
     # order setkeyv(dup_cols) would give and no row is duplicated, so only

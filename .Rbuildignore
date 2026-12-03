@@ -6,6 +6,7 @@
 ^Meta$
 ^codecov\.yml$
 ^_pkgdown\.yml$
+^autoresearch$
 ^docs$
 ^pkgdown$
 ^ieugwasr_oauth$

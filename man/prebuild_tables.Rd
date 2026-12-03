@@ -14,11 +14,13 @@ prebuild_tables(
 )
 }
 \arguments{
-\item{dbSNP}{dbSNP version, as a number or a string (e.g. 155 or "155").}
+\item{dbSNP}{dbSNP version, a whole number given as a number or a string
+(e.g. 155 or "155").}
 
 \item{ref_genome}{Genome build, "GRCh37" or "GRCh38".}
 
-\item{store_dir}{Directory to hold stores; see Details.}
+\item{store_dir}{Directory to hold stores; see Details. A relative path is
+taken from the working directory.}
 
 \item{overwrite}{Rebuild a store that already exists.}
 
@@ -55,6 +57,23 @@ looks for stores in the same place. For dbSNP 155 on GRCh37 it takes about
 The build runs on one thread unless \code{threads} asks for more: it sets
 data.table's thread count to \code{threads} for its duration and starts no
 other thread pool.
+
+The store is built in a temporary directory beside its final place
+(\code{<name>.build-*}) and moved there when complete, so a build that
+fails or is stopped never leaves a store that looks complete. A build
+killed outright (out of memory, a scheduler's time limit) cannot remove
+its temporary directory; the next \code{prebuild_tables} call for the same
+store directory removes such directories once the process that made them
+is no longer running (or, for one with no record of its process, after a
+day).
+
+When \code{format_sumstats} finds a store it checks the manifest, the size
+of every file and a few rows of each, and stops with an error naming the
+store if those rows are wrong; while it reads the store it also stops on
+an rsID index that points past the last row or an allele code that is not
+an IUPAC code. Other damage (a position, or an allele code or rsID changed
+to another valid value) is not detected: if a store may have been damaged,
+rebuild it with \code{overwrite = TRUE}.
 }
 \examples{
 \dontrun{
