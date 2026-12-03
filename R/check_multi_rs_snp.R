@@ -21,10 +21,15 @@ check_multi_rs_snp <- function(sumstats_dt, path, remove_multi_rs_snp,
     # (sumstats_dt$SNP can then still match another column partially).
     has_snp <- sum("SNP" %in% col_headers) == 1
     snp_dollar <- sumstats_dt$SNP
+    # Plain rsIDs ("rs" and digits) cannot match either pattern, so only
+    # the other ids are searched.
+    rows <- not_plain_rs_rows(snp_dollar)
     if (has_snp) {
-        any_multi <- sum(grepl("[[:punct:]] ?rs", snp_dollar)) > 0
+        any_multi <- sum(grepl_not_plain_rs("[[:punct:]] ?rs", snp_dollar,
+                                            rows)) > 0
     } else {
-        any_multi <- sum(grepl("[[:punct:]] rs", snp_dollar)) > 0
+        any_multi <- sum(grepl_not_plain_rs("[[:punct:]] rs", snp_dollar,
+                                            rows)) > 0
     }
     if (any_multi) {
         multi1 <- grepl("[[:punct:]]rs", snp_dollar)

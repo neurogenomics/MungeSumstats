@@ -117,7 +117,11 @@ check_no_chr_bp <- function(sumstats_dt,
                     "log_files" = log_files))
     }
     #also check if bp and chr are present but values are na
-    if(sum("SNP" %in% col_headers) == 1){
+    # decided from the column vectors first: the subset below copies every
+    # rs row, and is only needed when some rs row lacks both CHR and BP
+    if(sum("SNP" %in% col_headers) == 1 &&
+       any(snp_starts_rs(sumstats_dt$SNP) &
+           is.na(sumstats_dt$CHR) & is.na(sumstats_dt$BP))){
       na_chr_bp <- 
         sumstats_dt[grep("^rs", SNP),][is.na(CHR) & is.na(BP),]
       if (nrow(na_chr_bp)>0 && 

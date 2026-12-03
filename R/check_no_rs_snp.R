@@ -35,10 +35,14 @@
       #this won't catch chr:bp when chr is just number i.e. 1:123456789
       #so second check needed
       # (rows holding ":", "-" or "_"; only their set is used below)
-      has_colon <- grepl(":", snps, fixed = TRUE)
+      # (plain rsIDs hold none of the three, so only the others are searched)
+      not_plain <- not_plain_rs_rows(snps)
+      has_colon <- grepl_not_plain_rs(":", snps, not_plain, fixed = TRUE)
       snp_check2 <- which(has_colon |
-                            grepl("-", snps, fixed = TRUE) |
-                            grepl("_", snps, fixed = TRUE))
+                            grepl_not_plain_rs("-", snps, not_plain,
+                                               fixed = TRUE) |
+                            grepl_not_plain_rs("_", snps, not_plain,
+                                               fixed = TRUE))
       #however if they start with rs they stay i.e. rs140052487:C:A
       is_rs <- snp_starts_rs(snps)
       snp_check3 <- which(is_rs)

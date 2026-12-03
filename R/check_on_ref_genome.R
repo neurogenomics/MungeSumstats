@@ -161,9 +161,9 @@ check_on_ref_genome <-function(sumstats_dt,
                     }
                     # only the appended rows can hold an ID rsids lacks
                     tail_snps <- corrected_snp$SNP
+                    # the kept rows and the corrected ones, copied once
                     sumstats_dt <-
-                        data.table::rbindlist(
-                            list(sumstats_dt[on_ref], corrected_snp))
+                        bind_kept_rows(sumstats_dt, on_ref, corrected_snp)
                     bound <- TRUE
                 } else {
                     msg <- paste0(

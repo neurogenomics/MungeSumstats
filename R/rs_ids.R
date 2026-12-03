@@ -43,3 +43,41 @@ rs_ids_to_numbers <- function(ids, ids2rowids) {
     }
     ids2rowids(ids)
 }
+
+#' Positions of the SNP ids that are not plain rsIDs
+#'
+#' A plain rsID is "rs" followed by 1 to 15 decimal digits (decided in one C
+#' pass, \code{src/rs_ids.c}): it holds no punctuation, space, ":", "-" or
+#' "_", and its only "rs" is its first two characters. Every other id (NA,
+#' other shapes, bytes-encoded) is listed.
+#' @param snps SNP ids.
+#' @return Integer positions, or NULL when \code{snps} is not character.
+#' @keywords internal
+#' @noRd
+not_plain_rs_rows <- function(snps) {
+    if (!is.character(snps)) return(NULL)
+    which(is.na(.Call(C_rs_tail_number, snps, TRUE)))
+}
+
+#' grepl over the ids that are not plain rsIDs only
+#'
+#' The same logical vector as \code{grepl(pattern, snps, fixed = fixed)} for
+#' a pattern no plain rsID can match (one that needs punctuation, a space,
+#' or an "rs" after the first character): plain ids are FALSE without
+#' being searched. Plain ids are ASCII, so leaving them out does not change
+#' how grepl treats the encodings of the others.
+#' @param pattern Pattern for grepl.
+#' @param snps SNP ids.
+#' @param rows not_plain_rs_rows(snps); NULL searches every id.
+#' @param fixed Passed to grepl.
+#' @return Logical vector, one per id.
+#' @keywords internal
+#' @noRd
+grepl_not_plain_rs <- function(pattern, snps, rows, fixed = FALSE) {
+    if (is.null(rows)) return(grepl(pattern, snps, fixed = fixed))
+    out <- logical(length(snps))
+    if (length(rows)) {
+        out[rows] <- grepl(pattern, snps[rows], fixed = fixed)
+    }
+    out
+}
