@@ -34,11 +34,14 @@
       snp_check <- snp_tail_is_numeric(snps)
       #this won't catch chr:bp when chr is just number i.e. 1:123456789
       #so second check needed
-      snp_check2 <- unique(c(grep(":", snps),
-                             grep("-", snps),
-                             grep("_", snps)))
+      # (rows holding ":", "-" or "_"; only their set is used below)
+      has_colon <- grepl(":", snps, fixed = TRUE)
+      snp_check2 <- which(has_colon |
+                            grepl("-", snps, fixed = TRUE) |
+                            grepl("_", snps, fixed = TRUE))
       #however if they start with rs they stay i.e. rs140052487:C:A
-      snp_check3 <- grep("^rs", snps)
+      is_rs <- snp_starts_rs(snps)
+      snp_check3 <- which(is_rs)
       #remove these from those that passed first check
       if(length(snp_check2)!=0)
         snp_check <- snp_check[-snp_check2]
@@ -60,12 +63,17 @@
             sumstats_dt[is.na(SNP)|SNP=="", SNP := paste0("NA_",.I)]
             sumstats_dt[, SNP_old_temp := SNP]
         }
-        miss_rs <- sumstats_dt[!grep("^rs", SNP), ]
+        # is_rs and has_colon still describe SNP: the NA_ ids above neither
+        # start with rs nor hold ":"; they hold until a branch below
+        # rebuilds sumstats_dt
+        snp_same <- TRUE
+        miss_rs <- sumstats_dt[!snp_check3, ]
         # first case is something other than rs id and chr:bp - impute SNP
         # second case is chr:bp together - impute SNP for these
         miss_rs_chr_bp <- miss_rs[grep(":", SNP),] 
         miss_rs_chr_bp <- miss_rs_chr_bp[!grep(".*:.*:.*", SNP),]
         if (nrow(miss_rs) != nrow(sumstats_dt) && nrow(miss_rs_chr_bp) > 0) {
+            snp_same <- FALSE
             # check if impute of correct SNP ID possible
             if (sum(c("CHR", "BP") %in% col_headers) == 2 &&
                 nrow(miss_rs[!grep(":", SNP), ]) > 0) {
@@ -289,6 +297,7 @@
             }    
         }
         if (nrow(miss_rs) != nrow(sumstats_dt) && nrow(miss_rs) != 0) {
+            snp_same <- FALSE
             #Prev if (nrow(miss_rs_chr_bp) == 0) {
             if (nrow(miss_rs_chr_bp) < nrow(miss_rs)) {
                 # don't filter twice if hit prev condition
@@ -405,7 +414,13 @@
         # also check for weirdly formatted SNPs like rs1234:.....
         # remove everything after : and put in separate column
         # (can extend code to infer info from this separate column later)
-        rs_plus <- sumstats_dt[intersect(grep("^rs", SNP), grep(":", SNP)), ]
+        if (snp_same) {
+            rs_colon <- which(is_rs & has_colon)
+        } else {
+            rs_colon <- intersect(grep("^rs", sumstats_dt[["SNP"]]),
+                                  grep(":", sumstats_dt[["SNP"]]))
+        }
+        rs_plus <- sumstats_dt[rs_colon, ]
         if (nrow(rs_plus) != 0) {
             msg <- paste0(
                 formatC(nrow(rs_plus), big.mark = ","),
@@ -426,10 +441,7 @@
             # update values
             sumstats_dt <-
                 data.table::rbindlist(list(
-                    sumstats_dt[!intersect(
-                        grep("^rs", SNP),
-                        grep(":", SNP)
-                    ), ],
+                    sumstats_dt[!rs_colon, ],
                     rs_plus
                 ))
         }

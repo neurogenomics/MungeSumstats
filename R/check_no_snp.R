@@ -100,12 +100,12 @@ check_no_snp <- function(sumstats_dt, path, ref_genome, snp_ids_are_rs_ids,
         data.table::setnames(rsids, "seqnames", "CHR")
         data.table::setnames(rsids, "pos", "BP")
         # in case there is CHR8 and chr8 - but keep sex chr as upper
-        rsids[, CHR := tolower(as.character(CHR))]
-        rsids[, CHR := gsub("x|23", "X", CHR)]
-        rsids[, CHR := gsub("y", "Y", CHR)]
-        sumstats_dt[, CHR := tolower(as.character(CHR))]
-        sumstats_dt[, CHR := gsub("x|23", "X", CHR)]
-        sumstats_dt[, CHR := gsub("y", "Y", CHR)]
+        rsids[, CHR := map_distinct(as.character(CHR), function(chr) {
+            gsub("y", "Y", gsub("x|23", "X", tolower(chr)))
+        })]
+        sumstats_dt[, CHR := map_distinct(as.character(CHR), function(chr) {
+            gsub("y", "Y", gsub("x|23", "X", tolower(chr)))
+        })]
         # ensure bp is numeric
         sumstats_dt[, BP := as.numeric(BP)]
         # join on SCHR BP to sumstats

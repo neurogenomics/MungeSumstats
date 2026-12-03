@@ -14,13 +14,30 @@ check_multi_rs_snp <- function(sumstats_dt, path, remove_multi_rs_snp,
     col_headers <- names(sumstats_dt)
     # check for "rs1234;rs5678","rs1234,rs5678","rs1234_rs5678","rs1234-rs5678"
     # "rs1234-rs5678" should also deal with a space in each of the above
-    if (sum("SNP" %in% col_headers) == 1 &&
-        (sum(grepl("[[:punct:]]rs", sumstats_dt$SNP)) > 0) ||
-        (sum(grepl("[[:punct:]] rs", sumstats_dt$SNP)) > 0)) {
+    # Each pattern is matched once over the ids. With an SNP column, an id
+    # matches either pattern exactly when it matches "[[:punct:]] ?rs", so one
+    # pass decides the usual case of no such id. Inside `[`, SNP is the
+    # column, or this function's NULL when there is no SNP column
+    # (sumstats_dt$SNP can then still match another column partially).
+    has_snp <- sum("SNP" %in% col_headers) == 1
+    snp_dollar <- sumstats_dt$SNP
+    if (has_snp) {
+        any_multi <- sum(grepl("[[:punct:]] ?rs", snp_dollar)) > 0
+    } else {
+        any_multi <- sum(grepl("[[:punct:]] rs", snp_dollar)) > 0
+    }
+    if (any_multi) {
+        multi1 <- grepl("[[:punct:]]rs", snp_dollar)
+        multi2 <- grepl("[[:punct:]] rs", snp_dollar)
+        if (has_snp) {
+            multi_rows <- multi1 | multi2
+        } else {
+            multi_rows <- grepl("[[:punct:]]rs", SNP) |
+                grepl("[[:punct:]] rs", SNP)
+        }
         if (!remove_multi_rs_snp) { # take first
             msg <- paste0(
-                formatC((sum(grepl("[[:punct:]]rs", sumstats_dt$SNP)) +
-                    sum(grepl("[[:punct:]] rs", sumstats_dt$SNP))),
+                formatC((sum(multi1) + sum(multi2)),
                 big.mark = ","
                 ),
                 " SNPs found with ",
@@ -51,8 +68,7 @@ check_multi_rs_snp <- function(sumstats_dt, path, remove_multi_rs_snp,
         } else { # remove rows
             # count the same rows that are removed below
             msg <- paste0(
-                formatC(sum(grepl("[[:punct:]]rs", sumstats_dt$SNP) |
-                                grepl("[[:punct:]] rs", sumstats_dt$SNP)),
+                formatC(sum(multi1 | multi2),
                         big.mark = ","), " SNPs found with",
                 " multiple RSIDs on one row, these will be ",
                 "removed. If you would rather take the first RS ID ",
@@ -67,8 +83,7 @@ check_multi_rs_snp <- function(sumstats_dt, path, remove_multi_rs_snp,
                 )
                 write_sumstats(
                     sumstats_dt =
-                        sumstats_dt[grepl("[[:punct:]]rs", SNP) |
-                            grepl("[[:punct:]] rs", SNP), ],
+                        sumstats_dt[multi_rows, ],
                     save_path =
                         paste0(
                             check_save_out$log_folder,
@@ -87,8 +102,7 @@ check_multi_rs_snp <- function(sumstats_dt, path, remove_multi_rs_snp,
                     )
             }
             message(msg)
-            sumstats_dt <- sumstats_dt[!(grepl("[[:punct:]]rs", SNP) |
-                grepl("[[:punct:]] rs", SNP)), ]
+            sumstats_dt <- sumstats_dt[!multi_rows, ]
         }
 
         return(list(
