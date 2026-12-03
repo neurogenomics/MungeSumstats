@@ -43,15 +43,36 @@ check_bi_allelic <-
             # A membership test keeps the rows the keyed join returns, in
             # the same (key) order, without a binary search per string
             rsids_by_snp <- identical(data.table::key(rsids), "SNP")
-            if (rsids_by_snp) {
-                rsids <- rsids[rsids$SNP %chin% sumstats_dt$SNP]
+            # With rsids keyed by SNP, one row per id and no NA id, and
+            # sumstats_dt already sorted by SNP (so the setkey below moves
+            # no row), one chmatch of the sumstats ids against rsids gives
+            # the kept rsids rows, the bad rows of sumstats_dt, and shows
+            # every bad id has a row; otherwise the membership tests below.
+            n_rs <- nrow(rsids)
+            by_match <- rsids_by_snp &&
+                is.character(rsids$SNP) && is.character(sumstats_dt$SNP) &&
+                identical(data.table::key(sumstats_dt)[1L], "SNP") &&
+                !anyNA(rsids$SNP) &&
+                (n_rs < 2L || !any(rsids$SNP[-1L] == rsids$SNP[-n_rs]))
+            if (by_match) {
+                m <- data.table::chmatch(sumstats_dt$SNP, rsids$SNP)
+                kept <- tabulate(m, n_rs) > 0L
+                is_bad_full <-
+                    !rsids$alleles_as_ambig %in% nonambig_IUPAC_CODE_MAP
+                rsids <- rsids[kept]
+                is_bad_id <- is_bad_full[kept]
             } else {
-                rsids <- rsids[unique(sumstats_dt$SNP), , nomatch = NULL]
+                if (rsids_by_snp) {
+                    rsids <- rsids[rsids$SNP %chin% sumstats_dt$SNP]
+                } else {
+                    rsids <- rsids[unique(sumstats_dt$SNP), , nomatch = NULL]
+                }
+                # one logical vector, computed outside `[`, gives both the
+                # count and the bad SNPs (no subset copy, no auto-index)
+                is_bad_id <-
+                    !rsids$alleles_as_ambig %in% nonambig_IUPAC_CODE_MAP
             }
             data.table::setkey(rsids, SNP)
-            # one logical vector, computed outside `[`, gives both the
-            # count and the bad SNPs (no subset copy, no auto-index)
-            is_bad_id <- !rsids$alleles_as_ambig %in% nonambig_IUPAC_CODE_MAP
             num_bad_ids <- sum(is_bad_id)
             # check for SNPs not on ref genome
             if (num_bad_ids > 0) {
@@ -65,11 +86,17 @@ check_bi_allelic <-
                 data.table::setkey(sumstats_dt, SNP)
                 # remove only the non-biallelic SNPs - SNPs not on the
                 # reference (e.g. kept indels) aren't checked here
-                bad_snps <- unique(rsids$SNP[is_bad_id])
-                # rows of the bad SNPs by membership; the keyed join is kept
-                # when a bad SNP has no row (the join writes an NA row)
-                is_bad <- sumstats_dt$SNP %chin% bad_snps
-                by_member <- all(bad_snps %chin% sumstats_dt$SNP)
+                if (by_match) {
+                    # every kept rsids row was matched by a sumstats row
+                    is_bad <- !is.na(m) & is_bad_full[m]
+                    by_member <- TRUE
+                } else {
+                    bad_snps <- unique(rsids$SNP[is_bad_id])
+                    # rows of the bad SNPs by membership; the keyed join is
+                    # kept when a bad SNP has no row (it writes an NA row)
+                    is_bad <- sumstats_dt$SNP %chin% bad_snps
+                    by_member <- all(bad_snps %chin% sumstats_dt$SNP)
+                }
                 # remove rows not bi-allelic
                 # If user wants log, save it to there
                 if (log_folder_ind) {

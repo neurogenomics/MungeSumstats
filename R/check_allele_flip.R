@@ -91,25 +91,36 @@ check_allele_flip <- function(sumstats_dt, path,
         # keeps the same rows in the same order as the join with the unique
         # SNPs, and one chmatch gives each row the allele the update join
         # would; otherwise (or for an unusual table) the joins as before.
+        # rsids is sorted by its key, so with no NA id a repeated id sits
+        # next to its twin: one row per SNP is checked without hashing.
+        n_rs <- nrow(rsids)
         by_match <- identical(data.table::key(rsids)[1], "SNP") &&
             is.character(rsids$SNP) && is.character(sumstats_dt$SNP) &&
-            is.character(rsids$ref_allele) && nrow(rsids) > 0L &&
+            is.character(rsids$ref_allele) && n_rs > 0L &&
             !"ref_gen_allele" %in% names(sumstats_dt) &&
-            anyDuplicated(rsids$SNP) == 0L
+            !anyNA(rsids$SNP) &&
+            (n_rs < 2L || !any(rsids$SNP[-1L] == rsids$SNP[-n_rs]))
+        # the membership filter does not depend on sumstats_dt's row order,
+        # so it is sorted first and one chmatch serves both the filter (the
+        # rsids rows some row matched) and each row's reference allele
         if (by_match) {
-            rsids <- rsids[rsids$SNP %chin% sumstats_dt$SNP]
+            setkey_snp(sumstats_dt)
+            m <- data.table::chmatch(sumstats_dt$SNP, rsids$SNP)
+            ref_allele_m <- rsids$ref_allele[m]
+            rsids <- rsids[tabulate(m, n_rs) > 0L]
+            rm(m)
         } else {
             rsids <- rsids[unique(sumstats_dt$SNP), , nomatch = NULL]
         }
         setkey_snp(rsids)
-        setkey_snp(sumstats_dt)
+        if (!by_match) setkey_snp(sumstats_dt)
         # Append reference genome to data and check matches to both A1 or A2
         # For each SNP, if ref genome matches A1, leave it (TRUE)
         # if ref genome matches A2, flip it (FALSE)
         # if ref genome doesn't match A1 or A2, leave it (TRUE)
         if (by_match) {
-            sumstats_dt[, ref_gen_allele :=
-                rsids$ref_allele[data.table::chmatch(SNP, rsids$SNP)]]
+            sumstats_dt[, ref_gen_allele := ref_allele_m]
+            rm(ref_allele_m)
         } else {
             sumstats_dt[rsids, ref_gen_allele := i.ref_allele]
         }

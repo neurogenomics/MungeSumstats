@@ -53,7 +53,13 @@ check_on_ref_genome <-function(sumstats_dt,
             # ensure rsids is up-to-date with filtered sumstats_dt:
             # keep the rows whose SNP is in sumstats_dt, first per SNP
             rsids_in <- rsids
-            in_sumstats <- rsids$SNP %chin% sumstats_dt$SNP
+            # A table loaded just above holds one row per id it was asked
+            # for (load_ref_genome_data looks up unique(snps), and a lookup
+            # returns each found id once, as given), so every row is kept
+            # and no SNP repeats: the membership test and the duplicate
+            # check are skipped for it
+            in_sumstats <- if (rsids_own) rep_len(TRUE, nrow(rsids)) else
+                rsids$SNP %chin% sumstats_dt$SNP
             # when every row is kept, the table is ours and has no index
             # for the subset to drop, the subset would only copy it
             if (!(rsids_own && all(in_sumstats) &&
@@ -63,7 +69,8 @@ check_on_ref_genome <-function(sumstats_dt,
             rm(in_sumstats)
             #remove dups caused by indels non bi-alllelic SNPs (unique
             #returns a copy when none repeats; the subset is already fresh)
-            if (anyDuplicated(rsids$SNP)) rsids <- unique(rsids, by = "SNP")
+            if (!rsids_own && anyDuplicated(rsids$SNP))
+                rsids <- unique(rsids, by = "SNP")
             setkey_snp(rsids)
             #if indels in dataset, don't check they are present on the ref 
             # genome as they won't be there
