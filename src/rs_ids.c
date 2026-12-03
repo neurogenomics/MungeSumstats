@@ -57,3 +57,30 @@ SEXP C_all_ascii(SEXP x)
     }
     return ScalarLogical(TRUE);
 }
+
+/* startsWith(x, "rs") for a character vector whose strings are all ASCII,
+ * NA giving FALSE, in one pass over the strings: for an ASCII string the
+ * test is on its first two bytes. Returns NULL as soon as a non-NA string
+ * is not ASCII (R's own flag), and the R side then runs grepl("^rs", x),
+ * whose conversions and warnings on such strings the test here does not
+ * reproduce. */
+SEXP C_snp_starts_rs(SEXP x)
+{
+    if (TYPEOF(x) != STRSXP) error("x must be a character vector");
+    R_xlen_t n = XLENGTH(x);
+    SEXP out = PROTECT(allocVector(LGLSXP, n));
+    int *v = LOGICAL(out);
+    for (R_xlen_t i = 0; i < n; i++) {
+        SEXP s = STRING_ELT(x, i);
+        v[i] = FALSE;
+        if (s == NA_STRING) continue;
+        if (!charIsASCII(s)) {
+            UNPROTECT(1);
+            return R_NilValue;
+        }
+        const char *c = CHAR(s);
+        v[i] = LENGTH(s) >= 2 && c[0] == 'r' && c[1] == 's';
+    }
+    UNPROTECT(1);
+    return out;
+}

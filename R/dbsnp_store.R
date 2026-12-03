@@ -207,19 +207,20 @@ dbsnp_store_spot_check <- function(store, runs) {
     if (store$rows < 1) return(invisible())
     rows <- if (is.null(runs) || nrow(runs) == 0L) c(1, store$rows) else
         c(rbind(runs$first, runs$last))
-    rows <- as.integer(rows)
-    bad <- function(what) store_damaged(store$dir, store$pkgname, what)
-    pos <- .Call(C_store_int32_at, store$paths$pos, rows)
-    if (anyNA(pos) || any(pos < 1L))
-        bad("pos.i32 holds a position below 1")
-    if (!is.null(store$seq_runs) &&
-        any(pos[c(TRUE, FALSE)] > pos[c(FALSE, TRUE)]))
-        bad("pos.i32 is not sorted within a sequence")
-    dbsnp_store_alleles(store, rows)
-    rs <- .Call(C_store_uint32_at, store$paths$rs_by_row, rows, TRUE)
-    back <- .Call(C_store_rs_to_row, store$paths$rs_map, rs)
-    if (!identical(back, rows))
-        bad("rs_map.i32 and rs_by_row.i32 disagree")
+    # the tests in this order, in one C pass (src/dbsnp_store.c): positions
+    # NA or below 1; a sequence's first position above its last (sorted
+    # stores); allele bytes that are not codes; rs numbers whose rs_map entry
+    # is not their row
+    code <- .Call(C_store_spot_check, store$paths$pos, store$paths$alleles,
+                  store$paths$rs_by_row, store$paths$rs_map,
+                  as.integer(rows), !is.null(store$seq_runs),
+                  store_allele_table())
+    if (code > 0L)
+        store_damaged(store$dir, store$pkgname,
+                      c("pos.i32 holds a position below 1",
+                        "pos.i32 is not sorted within a sequence",
+                        "alleles.u8 holds a byte that is not an allele code",
+                        "rs_map.i32 and rs_by_row.i32 disagree")[code])
     invisible()
 }
 
@@ -263,11 +264,18 @@ store_allele_codes <- function() {
                                collapse = "")))
 }
 
-# A byte that is not an IUPAC code means a damaged alleles.u8.
+# The same as a logical table of the 256 byte values, TRUE at the codes.
+store_allele_table <- function() {
+    tab <- logical(256L)
+    tab[store_allele_codes() + 1L] <- TRUE
+    tab
+}
+
+# A byte that is not an IUPAC code means a damaged alleles.u8 (tested in C,
+# src/dbsnp_store.c, in one pass over the bytes).
 dbsnp_store_alleles <- function(store, rows) {
     a <- .Call(C_store_byte_at, store$paths$alleles, rows)
-    counts <- tabulate(as.integer(a) + 1L, 256L)
-    if (sum(counts[store_allele_codes() + 1L]) != length(a))
+    if (!.Call(C_raw_all_coded, a, store_allele_table()))
         store_damaged(store$dir, store$pkgname,
                       "alleles.u8 holds a byte that is not an allele code")
     a

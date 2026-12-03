@@ -121,10 +121,12 @@ check_no_chr_bp <- function(sumstats_dt,
     # rs row, and is only needed when some rs row lacks both CHR and BP
     # (ids that are not plain ASCII strings take the grep below as before,
     # for its warnings on ids not valid in their encoding)
-    if(sum("SNP" %in% col_headers) == 1 &&
-       (!is.character(sumstats_dt$SNP) || !snp_ids_ascii(sumstats_dt$SNP) ||
-        any(snp_starts_rs(sumstats_dt$SNP) &
-            is.na(sumstats_dt$CHR) & is.na(sumstats_dt$BP)))){
+    # (snp_starts_rs_ascii is NULL for such ids, and for non-character ids)
+    has_snp_col <- sum("SNP" %in% col_headers) == 1
+    snp_is_rs <- if (has_snp_col) snp_starts_rs_ascii(sumstats_dt$SNP)
+    if(has_snp_col &&
+       (is.null(snp_is_rs) ||
+        any(snp_is_rs & is.na(sumstats_dt$CHR) & is.na(sumstats_dt$BP)))){
       na_chr_bp <- 
         sumstats_dt[grep("^rs", SNP),][is.na(CHR) & is.na(BP),]
       if (nrow(na_chr_bp)>0 && 

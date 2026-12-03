@@ -237,6 +237,79 @@ SEXP C_store_pos_sorted(SEXP path, SEXP first, SEXP last)
     return Rf_ScalarLogical(ok);
 }
 
+/* The open-time spot check of a store (dbsnp_store_spot_check in
+ * R/dbsnp_store.R) at the 1-based 'rows', which come in (first, last)
+ * pairs: 0 when they look right, else the first failed test: 1 a position
+ * NA or below 1; 2 (only when 'sorted') a pair's first position above its
+ * last; 3 an allele byte for which 'codes' (a 256-long logical table, by
+ * byte value) is FALSE; 4 an rs number that rs_map does not map back to its
+ * row. A row outside a file stops with the error the gathers above give. */
+SEXP C_store_spot_check(SEXP pos_path, SEXP alleles_path, SEXP rs_path,
+                        SEXP map_path, SEXP rows, SEXP sorted, SEXP codes)
+{
+    if (TYPEOF(rows) != INTSXP)
+        Rf_error("dbSNP store: rows must be integer");
+    if (TYPEOF(codes) != LGLSXP || XLENGTH(codes) != 256)
+        Rf_error("dbSNP store: codes must be a logical vector of 256");
+    int srt = Rf_asLogical(sorted) == TRUE;
+    R_xlen_t n = XLENGTH(rows);
+    const int *r = INTEGER(rows);
+    const int *ok = LOGICAL(codes);
+    int code = 0;
+    R_xlen_t bad;
+    store_map m;
+
+    map_file(pos_path, &m);
+    bad = first_bad_row(r, n, m.len / sizeof(int32_t));
+    if (bad >= 0) {
+        unmap_file(&m);
+        Rf_error("dbSNP store: row index %d is outside the store", r[bad]);
+    }
+    const int32_t *pos = (const int32_t *) m.addr;
+    for (R_xlen_t i = 0; i < n && !code; i++) {
+        int32_t v = pos[(size_t) r[i] - 1];
+        if (v == NA_INTEGER || v < 1) code = 1;
+    }
+    for (R_xlen_t i = 0; srt && i + 1 < n && !code; i += 2)
+        if (pos[(size_t) r[i] - 1] > pos[(size_t) r[i + 1] - 1]) code = 2;
+    unmap_file(&m);
+    if (code) return Rf_ScalarInteger(code);
+
+    map_file(alleles_path, &m);
+    bad = first_bad_row(r, n, m.len);
+    if (bad >= 0) {
+        unmap_file(&m);
+        Rf_error("dbSNP store: row index %d is outside the store", r[bad]);
+    }
+    const unsigned char *al = (const unsigned char *) m.addr;
+    for (R_xlen_t i = 0; i < n && !code; i++)
+        if (ok[al[(size_t) r[i] - 1]] != TRUE) code = 3;
+    unmap_file(&m);
+    if (code) return Rf_ScalarInteger(code);
+
+    /* the rs numbers first, then the map (both files mapped at once) */
+    double *rs = (double *) R_alloc((size_t) (n > 0 ? n : 1), sizeof(double));
+    map_file(rs_path, &m);
+    bad = first_bad_row(r, n, m.len / sizeof(uint32_t));
+    if (bad >= 0) {
+        unmap_file(&m);
+        Rf_error("dbSNP store: row index %d is outside the store", r[bad]);
+    }
+    const uint32_t *rv = (const uint32_t *) m.addr;
+    for (R_xlen_t i = 0; i < n; i++)
+        rs[i] = (double) rv[(size_t) r[i] - 1];
+    unmap_file(&m);
+    map_file(map_path, &m);
+    const int32_t *map = (const int32_t *) m.addr;
+    double nmap = (double) (m.len / sizeof(int32_t));
+    for (R_xlen_t i = 0; i < n && !code; i++) {
+        int32_t back = rs[i] < nmap ? map[(size_t) rs[i]] : 0;
+        if (back != r[i]) code = 4;
+    }
+    unmap_file(&m);
+    return Rf_ScalarInteger(code);
+}
+
 typedef struct {
     size_t lo, hi;                        /* 0-based rows [lo, hi) */
 } row_run;
@@ -495,5 +568,25 @@ SEXP C_store_pos_sorted(SEXP path, SEXP first, SEXP last) { return no_store(); }
 SEXP C_store_overlap_rows(SEXP path, SEXP first, SEXP last, SEXP seq,
                           SEXP start, SEXP end) { return no_store(); }
 SEXP C_store_write_u32(SEXP path, SEXP tables) { return no_store(); }
+SEXP C_store_spot_check(SEXP pos_path, SEXP alleles_path, SEXP rs_path,
+                        SEXP map_path, SEXP rows, SEXP sorted, SEXP codes)
+{ return no_store(); }
 
 #endif
+
+/* TRUE when every byte of the raw vector x has TRUE in 'codes', a logical
+ * table of 256 entries indexed by byte value (the allele codes a store may
+ * hold; dbsnp_store_alleles in R/dbsnp_store.R). */
+SEXP C_raw_all_coded(SEXP x, SEXP codes)
+{
+    if (TYPEOF(x) != RAWSXP)
+        Rf_error("x must be a raw vector");
+    if (TYPEOF(codes) != LGLSXP || XLENGTH(codes) != 256)
+        Rf_error("codes must be a logical vector of 256");
+    R_xlen_t n = XLENGTH(x);
+    const Rbyte *v = RAW(x);
+    const int *ok = LOGICAL(codes);
+    for (R_xlen_t i = 0; i < n; i++)
+        if (ok[v[i]] != TRUE) return Rf_ScalarLogical(FALSE);
+    return Rf_ScalarLogical(TRUE);
+}

@@ -31,15 +31,16 @@
       #If SNP present, make sure it isn't a proxy for CHR:bp
       #RS ID should be all numeric or should start with rs and then be numeric
       snps <- sumstats_dt$SNP
-      # ids that are not all ASCII take grep() below where it was, for its
-      # warnings on ids not valid in their encoding
-      snp_ascii <- !is.character(snps) || snp_ids_ascii(snps)
       snp_check <- snp_tail_is_numeric(snps)
       #this won't catch chr:bp when chr is just number i.e. 1:123456789
       #so second check needed
       # (rows holding ":", "-" or "_"; only their set is used below)
       # (plain rsIDs hold none of the three, so only the others are searched)
       not_plain <- not_plain_rs_rows(snps)
+      # ids that are not all ASCII take grep() below where it was, for its
+      # warnings on ids not valid in their encoding (plain rsIDs are ASCII,
+      # so only the other rows need the test)
+      snp_ascii <- !is.character(snps) || snp_ids_ascii(snps[not_plain])
       has_colon <- grepl_not_plain_rs(":", snps, not_plain, fixed = TRUE)
       snp_check2 <- which(has_colon |
                             grepl_not_plain_rs("-", snps, not_plain,

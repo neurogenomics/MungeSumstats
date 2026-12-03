@@ -21,15 +21,16 @@ check_multi_rs_snp <- function(sumstats_dt, path, remove_multi_rs_snp,
     # (sumstats_dt$SNP can then still match another column partially).
     has_snp <- sum("SNP" %in% col_headers) == 1
     snp_dollar <- sumstats_dt$SNP
-    # ids that are not all ASCII take the regex passes below as they were:
-    # grepl warns on each id not valid in its encoding, every pass
-    if (is.character(snp_dollar) && !snp_ids_ascii(snp_dollar))
-        return(check_multi_rs_snp_regex(
-            sumstats_dt, path, remove_multi_rs_snp, imputation_ind,
-            log_folder_ind, check_save_out, tabix_index, nThread, log_files))
     # Plain rsIDs ("rs" and digits) cannot match either pattern, so only
     # the other ids are searched.
     rows <- not_plain_rs_rows(snp_dollar)
+    # ids that are not all ASCII take the regex passes below as they were:
+    # grepl warns on each id not valid in its encoding, every pass (plain
+    # rsIDs are ASCII, so only the other rows need the test)
+    if (is.character(snp_dollar) && !snp_ids_ascii(snp_dollar[rows]))
+        return(check_multi_rs_snp_regex(
+            sumstats_dt, path, remove_multi_rs_snp, imputation_ind,
+            log_folder_ind, check_save_out, tabix_index, nThread, log_files))
     if (has_snp) {
         any_multi <- sum(grepl_not_plain_rs("[[:punct:]] ?rs", snp_dollar,
                                             rows)) > 0

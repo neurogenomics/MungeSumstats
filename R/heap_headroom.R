@@ -20,7 +20,11 @@ heap_headroom_max_bytes_default <- Inf
 #' A size above half of \code{mem.maxVSize()}, or one the system refuses,
 #' is halved until it fits or falls below \code{k_min} times the input's
 #' size. Returns \code{NULL} (nothing reserved) on Windows or when no size
-#' down to that floor fits.
+#' down to that floor fits; the call then goes on without headroom, with the
+#' same outputs. A refused size leaves nothing behind: R's allocator either
+#' returns the whole block or signals "cannot allocate vector of size ..."
+#' with nothing allocated and its vector-heap limit restored, and that error
+#' is caught here.
 #' @param path The \code{path} argument of \code{format_sumstats}.
 #' @param k Multiple of the input's size to reserve.
 #' @param k_min Smallest multiple tried when a larger one is refused.
@@ -53,7 +57,7 @@ heap_headroom <- function(path, k = 96, k_min = 32) {
         if (bytes >= 1 && bytes < vsize_limit &&
             !identical(bytes, tried)) {
             tried <- bytes
-            room <- tryCatch(.Call(C_heap_headroom, bytes),
+            room <- tryCatch(heap_headroom_alloc(bytes),
                              error = function(e) NULL)
             if (!is.null(room)) return(room)
         }
@@ -61,3 +65,11 @@ heap_headroom <- function(path, k = 96, k_min = 32) {
     }
     NULL
 }
+
+#' Allocate heap_headroom()'s block (one call into C). A separate function so
+#' that a test can make the system's refusal happen without large memory.
+#' @param bytes Size of the block in bytes.
+#' @return A raw vector of \code{bytes} bytes, never written.
+#' @keywords internal
+#' @noRd
+heap_headroom_alloc <- function(bytes) .Call(C_heap_headroom, bytes)

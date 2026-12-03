@@ -28,14 +28,24 @@ map_distinct <- function(x, f) {
 #' @keywords internal
 #' @noRd
 snp_starts_rs <- function(snps) {
-    # grepl converts non-ASCII ids, warns on those not valid in their
-    # encoding and finds no match in them; startsWith does neither
-    if (!is.character(snps) || !snp_ids_ascii(snps)) {
-        return(grepl("^rs", snps))
-    }
-    is_rs <- startsWith(snps, "rs")
-    is_rs[is.na(is_rs)] <- FALSE
-    is_rs
+    is_rs <- snp_starts_rs_ascii(snps)
+    if (is.null(is_rs)) grepl("^rs", snps) else is_rs
+}
+
+#' Which SNP ids start with "rs", for all-ASCII character ids only
+#'
+#' \code{startsWith(snps, "rs")} with NA as FALSE, in one C pass that also
+#' checks that every id is ASCII (\code{src/rs_ids.c}). \code{NULL} when
+#' \code{snps} is not character or some id is not ASCII: grepl converts
+#' such ids, warns on those not valid in their encoding and finds no match
+#' in them, which startsWith does not, so the caller takes grepl.
+#' @param snps Vector of SNP ids.
+#' @return Logical vector, one per id, or \code{NULL}.
+#' @keywords internal
+#' @noRd
+snp_starts_rs_ascii <- function(snps) {
+    if (!is.character(snps)) return(NULL)
+    .Call(C_snp_starts_rs, snps)
 }
 
 #' Which SNP ids are in a table of ids
@@ -55,6 +65,9 @@ snp_in <- function(x, table) {
 }
 
 #' Whether every SNP id is ASCII (or NA)
+#'
+#' Plain rsIDs ("rs" and digits, \code{not_plain_rs_rows}) are always
+#' ASCII, so a caller that has those rows can pass \code{snps[rows]}.
 #' @param snps Character vector of SNP ids.
 #' @return TRUE or FALSE.
 #' @keywords internal

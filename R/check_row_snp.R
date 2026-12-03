@@ -13,12 +13,12 @@ check_row_snp <- function(sumstats_dt, path, log_folder_ind, check_save_out,
     # All rows should start with either SNP or rs... if they don't drop them
     # use data table for speed
     # rows whose id starts with "rs", as grep("^rs", SNP) gives them
-    is_rs <- snp_starts_rs(sumstats_dt[["SNP"]])
+    # (NULL for ids that are not all ASCII: grepl, and grep() again at each
+    # place it ran, for its warnings on ids not valid in their encoding)
+    is_rs <- snp_starts_rs_ascii(sumstats_dt[["SNP"]])
+    regrep <- is.null(is_rs) && is.character(sumstats_dt[["SNP"]])
+    if (is.null(is_rs)) is_rs <- grepl("^rs", sumstats_dt[["SNP"]])
     rs_rows <- which(is_rs)
-    # ids that are not all ASCII: grep() again at each place it ran, for
-    # its warnings on ids not valid in their encoding
-    regrep <- is.character(sumstats_dt[["SNP"]]) &&
-        !snp_ids_ascii(sumstats_dt[["SNP"]])
     num_bad_ids <- nrow(sumstats_dt) - length(rs_rows)
     if (num_bad_ids > 0) {
         stop_msg <- paste0(
