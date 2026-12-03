@@ -30,35 +30,15 @@ as_gpos_with_alleles <- function(as_gpos, df, seqinfo, drop.rs.prefix = FALSE,
 twobit_ref_alt_alleles <- function(gpos, genome) {
     n <- length(gpos)
     if (n == 0L) return(NULL)
-    ss <- genome@single_sequences
-    if (!methods::is(ss, "TwobitNamedSequences")) return(NULL)
-    path <- methods::slot(ss@twobitfile, "resource")
-    if (!is.character(path) || length(path) != 1L || !file.exists(path))
-        return(NULL)
-    snplocs_fn <- get0("snplocs", envir = asNamespace("BSgenome"),
-                       mode = "function", inherits = FALSE)
-    if (is.null(snplocs_fn)) return(NULL)
     if (any(as.character(S4Vectors::runValue(
         BiocGenerics::strand(gpos))) == "-")) return(NULL)
     amb <- S4Vectors::mcols(gpos)$alleles_as_ambig
     if (!is.character(amb)) return(NULL)
-    # the sequences as getSeq finds them: in the genome's single sequences,
-    # under their names in the file
-    si <- GenomeInfoDb::seqinfo(gpos)
-    GenomeInfoDb::genome(si) <- NA_character_
-    merge(GenomeInfoDb::seqinfo(genome), si)
     sn <- GenomicRanges::seqnames(gpos)
     used <- sort(unique(as.integer(S4Vectors::runValue(sn))))
-    used_names <- levels(sn)[used]
-    if (!all(used_names %in% GenomeInfoDb::seqnames(genome))) return(NULL)
-    idx <- match(used_names, genome@user_seqnames)
-    if (anyNA(idx)) return(NULL)
-    file_names <- names(genome@user_seqnames)[idx]
-    for (s in file_names)
-        if (!is.null(snplocs_fn(genome, s))) return(NULL)
-    group <- match(as.integer(sn), used)
-    base <- .Call(C_twobit_bases, path, file_names, group,
-                  as.integer(BiocGenerics::start(gpos)))
+    base <- twobit_bases_at(genome, GenomeInfoDb::seqinfo(gpos), levels(sn),
+                            used, as.integer(sn),
+                            as.integer(BiocGenerics::start(gpos)))
     if (is.null(base)) return(NULL)
     tab <- ref_alt_table()
     amb_idx <- match(amb, tab$codes)
@@ -75,6 +55,38 @@ twobit_ref_alt_alleles <- function(gpos, genome) {
     S4Vectors::DataFrame(genome_compat = tab$compat[pair],
                          ref_allele = tab$bases[base],
                          alt_alleles = alt)
+}
+
+# The reference base (1:5 for A, C, G, T, N) at each position, read from the
+# genome's .2bit file in C: 'codes' indexes 'sn_levels' (the sequence names
+# of seqinfo 'si') for each position, 'used' is sort(unique(codes)). NULL
+# for a genome whose single sequences are not a .2bit file, injected SNPs, a
+# sequence not among the genome's single sequences or missing from the file,
+# a position outside its sequence, or a file that does not parse; an error
+# when 'si' does not merge with the genome's seqinfo, as getSeq.
+#' @noRd
+twobit_bases_at <- function(genome, si, sn_levels, used, codes, pos) {
+    ss <- genome@single_sequences
+    if (!methods::is(ss, "TwobitNamedSequences")) return(NULL)
+    path <- methods::slot(ss@twobitfile, "resource")
+    if (!is.character(path) || length(path) != 1L || !file.exists(path))
+        return(NULL)
+    snplocs_fn <- get0("snplocs", envir = asNamespace("BSgenome"),
+                       mode = "function", inherits = FALSE)
+    if (is.null(snplocs_fn)) return(NULL)
+    # the sequences as getSeq finds them: in the genome's single sequences,
+    # under their names in the file
+    GenomeInfoDb::genome(si) <- NA_character_
+    merge(GenomeInfoDb::seqinfo(genome), si)
+    used_names <- sn_levels[used]
+    if (!all(used_names %in% GenomeInfoDb::seqnames(genome))) return(NULL)
+    idx <- match(used_names, genome@user_seqnames)
+    if (anyNA(idx)) return(NULL)
+    file_names <- names(genome@user_seqnames)[idx]
+    for (s in file_names)
+        if (!is.null(snplocs_fn(genome, s))) return(NULL)
+    group <- match(codes, used)
+    .Call(C_twobit_bases, path, file_names, group, pos)
 }
 
 # inferRefAndAltAlleles' arithmetic over every (IUPAC code, base) pair,
