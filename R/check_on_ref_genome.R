@@ -40,7 +40,7 @@ check_on_ref_genome <-function(sumstats_dt,
             message("Ensuring all SNPs are on the reference genome.")
             if (is.null(rsids)) {
                 rsids <- load_ref_genome_data(
-                    snps = data.table::copy(sumstats_dt$SNP),
+                    snps = sumstats_dt$SNP,
                     ref_genome = ref_genome,
                     dbSNP = dbSNP,
                     dbSNP_tarball = dbSNP_tarball
@@ -140,6 +140,8 @@ check_on_ref_genome <-function(sumstats_dt,
                             indel_dt[, IMPUTATION_SNP := NA]
                         }
                     }
+                    # only the appended rows can hold an ID rsids lacks
+                    tail_snps <- corrected_snp$SNP
                     sumstats_dt <-
                         data.table::rbindlist(
                             list(sumstats_dt[on_ref], corrected_snp))
@@ -175,6 +177,8 @@ check_on_ref_genome <-function(sumstats_dt,
                                    name, check_save_out$extension)
                     }
                     sumstats_dt <- sumstats_dt[on_ref]
+                    # only the appended rows can hold an ID rsids lacks
+                    tail_snps <- indel_dt$SNP
                     #join back indels
                     sumstats_dt <-
                             data.table::rbindlist(
@@ -184,8 +188,13 @@ check_on_ref_genome <-function(sumstats_dt,
                 #the reference row of every ID it shares with sumstats_dt,
                 #so look up only the IDs it lacks
                 rsids <- rsids[, rsids_cols, with = FALSE]
-                new_snps <- unique(sumstats_dt$SNP)
-                new_snps <- new_snps[!new_snps %in% rsids$SNP]
+                # every row kept by on_ref has its ID in rsids, so the new
+                # IDs (in first-occurrence order) are those of the appended
+                # rows; match the few tail IDs against rsids$SNP without
+                # hashing the whole column (same %in% semantics)
+                new_snps <- unique(tail_snps)
+                new_snps <- new_snps[!new_snps %in%
+                                         rsids$SNP[rsids$SNP %in% new_snps]]
                 # (only when ref_snps has rsids' columns, as it does when
                 # rsids came from load_ref_genome_data)
                 if (length(new_snps) > 0 && !is.null(ref_snps) &&

@@ -80,7 +80,7 @@ check_allele_flip <- function(sumstats_dt, path,
         if (is.null(rsids)) {
             rsids <-
                 load_ref_genome_data(
-                    data.table::copy(sumstats_dt$SNP),
+                    sumstats_dt$SNP,
                     ref_genome = ref_genome, 
                     dbSNP = dbSNP, dbSNP_tarball = dbSNP_tarball,
                     msg=NULL

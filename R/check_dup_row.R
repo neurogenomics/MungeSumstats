@@ -25,12 +25,22 @@ check_dup_row <- function(sumstats_dt,
     dup_cols <- c("SNP","CHR","BP","A1","A2")
   message("Checking for duplicated rows.")
   # Try to remove duplicated Positions
-  if (identical(dup_cols[1], "SNP")) {
-    setkey_snp(sumstats_dt, dup_cols)
+  if (identical(data.table::key(sumstats_dt), "SNP") &&
+      identical(dup_cols, c("SNP", "CHR", "BP", "A1", "A2")) &&
+      anyDuplicated(sumstats_dt$SNP) == 0L) {
+    # Keyed by SNP with every SNP distinct: the rows are already in the
+    # order setkeyv(dup_cols) would give and no row is duplicated, so only
+    # the key changes (setkeyv leaves the index alone when no row moves).
+    data.table::setattr(sumstats_dt, "sorted", dup_cols)
+    dups <- logical(nrow(sumstats_dt))
   } else {
-    data.table::setkeyv(sumstats_dt, dup_cols)
+    if (identical(dup_cols[1], "SNP")) {
+      setkey_snp(sumstats_dt, dup_cols)
+    } else {
+      data.table::setkeyv(sumstats_dt, dup_cols)
+    }
+    dups <- duplicated(sumstats_dt, by = data.table::key(sumstats_dt))
   }
-  dups <- duplicated(sumstats_dt, by = data.table::key(sumstats_dt))
   if (sum(dups) > 0 & check_dups) {
     msg <- paste0(
       formatC(sum(dups), big.mark = ","),

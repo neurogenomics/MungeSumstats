@@ -27,7 +27,7 @@ check_bi_allelic <-
             message("Checking for bi-allelic SNPs.")
             if (is.null(rsids)) {
                 rsids <- load_ref_genome_data(
-                    data.table::copy(sumstats_dt$SNP),
+                    sumstats_dt$SNP,
                     ref_genome,
                     dbSNP = dbSNP,
                     dbSNP_tarball = dbSNP_tarball
@@ -49,9 +49,10 @@ check_bi_allelic <-
                 rsids <- rsids[unique(sumstats_dt$SNP), , nomatch = NULL]
             }
             data.table::setkey(rsids, SNP)
-            num_bad_ids <- nrow(
-                rsids[!alleles_as_ambig %in% nonambig_IUPAC_CODE_MAP]
-            )
+            # one logical vector, computed outside `[`, gives both the
+            # count and the bad SNPs (no subset copy, no auto-index)
+            is_bad_id <- !rsids$alleles_as_ambig %in% nonambig_IUPAC_CODE_MAP
+            num_bad_ids <- sum(is_bad_id)
             # check for SNPs not on ref genome
             if (num_bad_ids > 0) {
                 msg <- paste0(
@@ -64,9 +65,7 @@ check_bi_allelic <-
                 data.table::setkey(sumstats_dt, SNP)
                 # remove only the non-biallelic SNPs - SNPs not on the
                 # reference (e.g. kept indels) aren't checked here
-                bad_snps <- unique(rsids[
-                    !alleles_as_ambig %in% nonambig_IUPAC_CODE_MAP
-                ]$SNP)
+                bad_snps <- unique(rsids$SNP[is_bad_id])
                 # rows of the bad SNPs by membership; the keyed join is kept
                 # when a bad SNP has no row (the join writes an NA row)
                 is_bad <- sumstats_dt$SNP %chin% bad_snps
