@@ -2,7 +2,7 @@
 #'
 #' @param ref_genome   character, "GRCh37" or "GRCh38"
 #' @param dbSNP        integer, dbSNP build number (144, 155, or any installed 
-#' SNPlocs package)
+#' SNPlocs package, or a release built from NCBI by \code{prebuild_tables})
 #' @param dbSNP_tarball Optional path to a .tar.gz containing:
 #'   one or more .rds files (Bioc SNPlocs package layout).
 #' @param msg          optional character to message before loading
@@ -75,6 +75,9 @@ load_snp_loc_data <- function(ref_genome,
                       as.integer(dbSNP),
                       ifelse(ref == "GRCH37", "37", "38"))
   if (!requireNamespace(pkg_name, quietly = TRUE)) {
+    # a store prebuild_tables() built from NCBI for this release
+    x <- ncbi_snplocs_for(dbSNP, ref)
+    if (!is.null(x)) return(x)
     stop("Please install Bioconductor package '", pkg_name, "'.", call. = FALSE)
   }
   snp_loc_data <- getExportedValue(pkg_name, pkg_name)

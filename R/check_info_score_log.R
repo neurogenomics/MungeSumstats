@@ -3,7 +3,8 @@ check_info_score_log <- function(sumstats_dt,
                                  INFO_filter,
                                  check_save_out,
                                  tabix_index,
-                                 nThread){
+                                 nThread,
+                                 low_info = NULL){
     INFO <- NULL
     name <- "info_filter"
     name <- get_unique_name_log_file(
@@ -11,7 +12,8 @@ check_info_score_log <- function(sumstats_dt,
         log_files = log_files
     )
     write_sumstats(
-        sumstats_dt = sumstats_dt[INFO < INFO_filter, ],
+        sumstats_dt = if (is.null(low_info)) sumstats_dt[INFO < INFO_filter, ]
+                      else sumstats_dt[which(low_info)],
         save_path =
             paste0(
                 check_save_out$log_folder,

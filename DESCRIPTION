@@ -17,7 +17,11 @@ Authors@R:
            family = "Skene",
            role = c("aut"),
            email = "nathan.skene@gmail.com",
-           comment = c(ORCID = "0000-0002-6807-3180"))) 
+           comment = c(ORCID = "0000-0002-6807-3180")),
+    person(given = "Jay",
+           family = "Moore",
+           role = c("ctb"),
+           email = "j.alex.moore@gmail.com")) 
 Description: 
   The *MungeSumstats* package is designed to facilitate the standardisation of 
   GWAS summary statistics. It reformats inputted summary statisitics to include 
@@ -31,9 +35,12 @@ Depends: R(>= 4.1)
 Imports:
     data.table,
     utils,
+    tools,
     R.utils,
     dplyr, 
     stats,
+    BiocGenerics,
+    S4Vectors,
     GenomicRanges,
     GenomeInfoDb,
     IRanges,
@@ -53,14 +60,13 @@ RoxygenNote: 7.3.2
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 Suggests: 
+    collapse,
     SNPlocs.Hsapiens.dbSNP144.GRCh37,
     SNPlocs.Hsapiens.dbSNP144.GRCh38,
     SNPlocs.Hsapiens.dbSNP155.GRCh37,
     SNPlocs.Hsapiens.dbSNP155.GRCh38,
     BSgenome.Hsapiens.1000genomes.hs37d5,
     BSgenome.Hsapiens.NCBI.GRCh38, 
-    BiocGenerics, 
-    S4Vectors,
     rmarkdown,
     markdown,
     knitr,
@@ -72,6 +78,7 @@ Suggests:
     MatrixGenerics,
     badger,
     BiocParallel,
-    GenomicFiles
+    GenomicFiles,
+    withr
 Config/testthat/edition: 3
 VignetteBuilder: knitr

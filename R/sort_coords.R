@@ -27,9 +27,9 @@ sort_coords <- function(sumstats_dt,
     sort_method <- sort_method[1]
     messager("Sorting coordinates with",paste0(shQuote(sort_method),".")) 
     ### Double check that X and Y are uppercase
-    sumstats_dt[, CHR := gsub("x|23", "X", CHR)]
-    sumstats_dt[, CHR := gsub("y", "Y", CHR)]
-    sumstats_dt[, CHR := gsub("mt", "MT", CHR)]
+    sumstats_dt[, CHR := map_distinct(CHR, function(chr) {
+      gsub("mt", "MT", gsub("y", "Y", gsub("x|23", "X", chr)))
+    })]
     #### Sort ####
     if(sort_method=="data.table"){
       sumstats_dt <- sort_coords_datatable(sumstats_dt = sumstats_dt)   

@@ -12,7 +12,14 @@ check_row_snp <- function(sumstats_dt, path, log_folder_ind, check_save_out,
     SNP <- NULL
     # All rows should start with either SNP or rs... if they don't drop them
     # use data table for speed
-    num_bad_ids <- nrow(sumstats_dt[!grep("^rs", SNP), ])
+    # rows whose id starts with "rs", as grep("^rs", SNP) gives them
+    # (NULL for ids that are not all ASCII: grepl, and grep() again at each
+    # place it ran, for its warnings on ids not valid in their encoding)
+    is_rs <- snp_starts_rs_ascii(sumstats_dt[["SNP"]])
+    regrep <- is.null(is_rs) && is.character(sumstats_dt[["SNP"]])
+    if (is.null(is_rs)) is_rs <- grepl("^rs", sumstats_dt[["SNP"]])
+    rs_rows <- which(is_rs)
+    num_bad_ids <- nrow(sumstats_dt) - length(rs_rows)
     if (num_bad_ids > 0) {
         stop_msg <- paste0(
             "No SNPs (inferred as RSIDs) in the dataset start with",
@@ -32,8 +39,9 @@ check_row_snp <- function(sumstats_dt, path, log_folder_ind, check_save_out,
             name <- "snp_missing_rs"
             name <- get_unique_name_log_file(name = name,
                                              log_files = log_files)
+            if (regrep) rs_rows <- grep("^rs", sumstats_dt[["SNP"]])
             write_sumstats(
-                sumstats_dt = sumstats_dt[!grep("^rs", SNP), ],
+                sumstats_dt = sumstats_dt[!rs_rows, ],
                 save_path =
                     paste0(
                         check_save_out$log_folder,
@@ -49,7 +57,8 @@ check_row_snp <- function(sumstats_dt, path, log_folder_ind, check_save_out,
                 paste0(check_save_out$log_folder, "/",
                        name, check_save_out$extension)
         }
-        sumstats_dt <- sumstats_dt[grep("^rs", SNP), ]
+        if (regrep) rs_rows <- grep("^rs", sumstats_dt[["SNP"]])
+        sumstats_dt <- sumstats_dt[rs_rows, ]
 
         return(list("sumstats_dt" = sumstats_dt, "log_files" = log_files))
     } else {

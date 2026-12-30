@@ -10,7 +10,7 @@ load_snp_loc_data(ref_genome, dbSNP, dbSNP_tarball = NULL, msg = NULL)
 \item{ref_genome}{character, "GRCh37" or "GRCh38"}
 
 \item{dbSNP}{integer, dbSNP build number (144, 155, or any installed
-SNPlocs package)}
+SNPlocs package, or a release built from NCBI by \code{prebuild_tables})}
 
 \item{dbSNP_tarball}{Optional path to a .tar.gz containing:
 one or more .rds files (Bioc SNPlocs package layout).}

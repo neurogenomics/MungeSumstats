@@ -11,11 +11,11 @@ make_allele_upper <- function(sumstats_dt, log_files) {
     
     if ("A1" %in% col_headers) {
         message("Checking A1 is uppercase")
-        sumstats_dt[, A1:=toupper(A1)]
+        sumstats_dt[, A1 := map_distinct(A1, toupper)]
     }
     if ("A2" %in% col_headers) {
         message("Checking A2 is uppercase")
-        sumstats_dt[, A2:=toupper(A2)]
+        sumstats_dt[, A2 := map_distinct(A2, toupper)]
     }
     
     return(list("sumstats_dt" = sumstats_dt, "log_files" = log_files))

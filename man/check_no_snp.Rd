@@ -19,7 +19,8 @@ check_no_snp(
   dbSNP,
   dbSNP_tarball = NULL,
   msg = NULL,
-  verbose = TRUE
+  verbose = TRUE,
+  return_ref = FALSE
 )
 }
 \arguments{
@@ -72,10 +73,16 @@ longer provide dbSNP releases as bioconductor packages. dbSNP 156 tarball is
 available here: http://149.165.171.124/SNPlocs/.}
 
 \item{verbose}{should messages be printed. Default it TRUE.}
+
+\item{return_ref}{Internal: if TRUE, the reference SNPs found by position
+are also returned, as \code{ref_snps}, with their reference and
+alternative alleles, so a caller can reuse them. Default FALSE.}
 }
 \value{
 list containing sumstats_dt, the modified summary statistics data
-table object and the log files list
+table object and the log files list (and \code{ref_snps}, a data.table of
+\code{BSgenome::snpsByOverlaps} as \code{load_ref_genome_data} builds it
+but with column \code{RefSNP_id}, or NULL, when \code{return_ref} is TRUE)
 }
 \description{
 Ensure that SNP is present if not can find it with CHR and BP

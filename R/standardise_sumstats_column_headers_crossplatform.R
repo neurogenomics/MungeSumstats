@@ -49,17 +49,42 @@ standardise_header <- standardise_sumstats_column_headers_crossplatform <-
         mapping_file$UNCORRECTED <- toupper(mapping_file$UNCORRECTED)
         #get names for allele mared eff/frq columns
         eff_frq_allele_matches <- get_eff_frq_allele_combns()
-        mapping_file <- rbind(mapping_file,
-                              as.data.frame(eff_frq_allele_matches)[
-                                  , c("UNCORRECTED", "CORRECTED")])
+        # The mapping is used only as the two columns UNCORRECTED/CORRECTED,
+        # so take them as vectors; any other shape of mapping file goes
+        # through rbind as before (same result, or the same error).
+        if (ncol(mapping_file) == 2L &&
+            setequal(colnames(mapping_file), c("UNCORRECTED", "CORRECTED")) &&
+            is.character(mapping_file$UNCORRECTED) &&
+            is.character(mapping_file$CORRECTED) &&
+            is.character(eff_frq_allele_matches$UNCORRECTED) &&
+            is.character(eff_frq_allele_matches$CORRECTED)) {
+            un_all <- c(mapping_file$UNCORRECTED,
+                        eff_frq_allele_matches$UNCORRECTED)
+            cr_all <- c(mapping_file$CORRECTED,
+                        eff_frq_allele_matches$CORRECTED)
+        } else {
+            mapping_file <- rbind(mapping_file,
+                                  as.data.frame(eff_frq_allele_matches)[
+                                      , c("UNCORRECTED", "CORRECTED")])
+            un_all <- mapping_file$UNCORRECTED
+            cr_all <- mapping_file$CORRECTED
+        }
         # minor allele frequencies aren't allele specific so only use them for
         # FRQ if no allele frequency (e.g. A1FREQ) is found
-        maf_rows <- mapping_file$UNCORRECTED %in% c("MAF", "MINOR_AF")
-        mapping_file <- rbind(mapping_file[!maf_rows, ],
-                              mapping_file[maf_rows, ])
-        for (headerI in seq_len(nrow(mapping_file))) {
-            un <- mapping_file[headerI, "UNCORRECTED"]
-            cr <- mapping_file[headerI, "CORRECTED"]
+        maf_rows <- un_all %in% c("MAF", "MINOR_AF")
+        mapping_order <- c(which(!maf_rows), which(maf_rows))
+        un_all <- un_all[mapping_order]
+        cr_all <- cr_all[mapping_order]
+        # column_headers aliases names(sumstats_dt), which setnames edits in
+        # place, so each row's test sees the renames before it. The names
+        # only ever hold the starting names or CORRECTED values, so a row
+        # whose UNCORRECTED is neither can never pass: test the others only,
+        # in mapping order, exactly as before.
+        candidates <- which(un_all %in% c(column_headers,
+                                          as.character(cr_all)))
+        for (headerI in candidates) {
+            un <- un_all[headerI]
+            cr <- cr_all[headerI]
             if (un %in% column_headers & (!cr %in% column_headers)) {
                 data.table::setnames(sumstats_dt, un, cr)
             }
@@ -81,7 +106,7 @@ standardise_header <- standardise_sumstats_column_headers_crossplatform <-
         #### Return mapped columns to original casing if requested ####
         if(!uppercase_unmapped){
             unmapped <- colnames(sumstats_dt)[
-                !colnames(sumstats_dt) %in% mapping_file$CORRECTED
+                !colnames(sumstats_dt) %in% cr_all
             ]
             unmapped_og <- names_og[toupper(names_og) %in% unmapped]
             if(length(unmapped_og)>0){

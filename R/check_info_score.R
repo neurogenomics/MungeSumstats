@@ -18,7 +18,9 @@ check_info_score <- function(sumstats_dt,
         msg1 <- "Filtering SNPs based on INFO score."
         message(msg1)
         # use data table for speed
-        num_bad_ids <- nrow(sumstats_dt[INFO < INFO_filter, ])
+        # count from the vector: no subset copy of the low rows
+        low_info <- sumstats_dt$INFO < INFO_filter
+        num_bad_ids <- sum(low_info, na.rm = TRUE)
         if (num_bad_ids > 0) {
             msg2 <- paste0(
                 formatC(num_bad_ids, big.mark = ","), " SNPs",
@@ -33,7 +35,8 @@ check_info_score <- function(sumstats_dt,
                                                 INFO_filter=INFO_filter,
                                                 check_save_out=check_save_out,
                                                 tabix_index=tabix_index,
-                                                nThread=nThread)
+                                                nThread=nThread,
+                                                low_info=low_info)
                 sumstats_dt <- log_out$sumstats_dt
                 log_files <- log_out$log_files
             }

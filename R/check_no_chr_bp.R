@@ -45,7 +45,7 @@ check_no_chr_bp <- function(sumstats_dt,
         if (is.null(rsids)) {
             rsids <-
                 load_ref_genome_data(
-                    data.table::copy(sumstats_dt$SNP), 
+                    sumstats_dt$SNP, 
                     ref_genome = ref_genome,
                     dbSNP = dbSNP,
                     dbSNP_tarball = dbSNP_tarball,
@@ -93,8 +93,13 @@ check_no_chr_bp <- function(sumstats_dt,
                 paste0(check_save_out$log_folder, "/",
                        name, check_save_out$extension)
         }
-        sumstats_dt <- sumstats_dt[complete.cases(
-            sumstats_dt[, c("CHR", "BP")]), ]
+        has_chr_bp <- complete.cases(sumstats_dt[, c("CHR", "BP")])
+        # a subset that keeps every row would only copy the table (it keeps
+        # the key, and drops an index, which is then subset as before)
+        if (!all(has_chr_bp) || !is.null(attr(sumstats_dt, "index"))) {
+            sumstats_dt <- sumstats_dt[has_chr_bp, ]
+        }
+        rm(has_chr_bp)
         # move SNP, CHR, BP to start
         other_cols <-
             names(sumstats_dt)[!names(sumstats_dt) %in% c("SNP", "CHR", "BP")]
@@ -112,7 +117,16 @@ check_no_chr_bp <- function(sumstats_dt,
                     "log_files" = log_files))
     }
     #also check if bp and chr are present but values are na
-    if(sum("SNP" %in% col_headers) == 1){
+    # decided from the column vectors first: the subset below copies every
+    # rs row, and is only needed when some rs row lacks both CHR and BP
+    # (ids that are not plain ASCII strings take the grep below as before,
+    # for its warnings on ids not valid in their encoding)
+    # (snp_starts_rs_ascii is NULL for such ids, and for non-character ids)
+    has_snp_col <- sum("SNP" %in% col_headers) == 1
+    snp_is_rs <- if (has_snp_col) snp_starts_rs_ascii(sumstats_dt$SNP)
+    if(has_snp_col &&
+       (is.null(snp_is_rs) ||
+        any(snp_is_rs & is.na(sumstats_dt$CHR) & is.na(sumstats_dt$BP)))){
       na_chr_bp <- 
         sumstats_dt[grep("^rs", SNP),][is.na(CHR) & is.na(BP),]
       if (nrow(na_chr_bp)>0 && 

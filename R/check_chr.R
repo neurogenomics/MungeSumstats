@@ -25,18 +25,17 @@ check_chr <- function(sumstats_dt,
   ### Reformat chromosome names according to the default style (Ensembl/NCBI)
   message("Formatting CHR column (if necessary)- ",
           "Removing chr prefix, converting 23/24 to X/Y and M to MT")
-  # Remove the "chr" prefix
-  sumstats_dt[, CHR := gsub("chr", "", CHR, ignore.case = TRUE)]
-  # Remove the "ch" prefix
-  sumstats_dt[, CHR := gsub("ch", "", CHR, ignore.case = TRUE)]
-  # Rename "23" to "X"
-  sumstats_dt[, CHR := gsub("23", "X", CHR)]
-  # Rename "24" to "Y"
-  sumstats_dt[, CHR := gsub("24", "Y", CHR)]
-  # Rename "M" to "MT" (anchored so "MT" doesn't become "MTT")
-  sumstats_dt[, CHR := gsub("^M$", "MT", CHR, ignore.case = TRUE)]
-  # Make all chromosome names uppercase
-  sumstats_dt[, CHR := toupper(CHR)]
+  # Remove the "chr" prefix, then the "ch" prefix, rename "23" to "X" and
+  # "24" to "Y", "M" to "MT" (anchored so "MT" doesn't become "MTT"), and make
+  # all chromosome names uppercase: on the distinct values only
+  sumstats_dt[, CHR := map_distinct(CHR, function(chr) {
+    chr <- gsub("chr", "", chr, ignore.case = TRUE)
+    chr <- gsub("ch", "", chr, ignore.case = TRUE)
+    chr <- gsub("23", "X", chr)
+    chr <- gsub("24", "Y", chr)
+    chr <- gsub("^M$", "MT", chr, ignore.case = TRUE)
+    toupper(chr)
+  })]
 
   ### Remove rows with nonstandard CHR entries
   standard_chrs <- c(1:22, "X", "Y", "MT")
@@ -85,8 +84,14 @@ check_chr <- function(sumstats_dt,
     log_files[[name]] <- save_path
   }
 
-  # Remove the SNPs identified above, if any
-  sumstats_dt <- sumstats_dt[!all_removed_rows]
+  # Remove the SNPs identified above, if any (with none, the not-join
+  # would only copy the table; it is kept as is when it has no key or
+  # index for the copy to change)
+  if (length(all_removed_rows) > 0L ||
+      !is.null(attr(sumstats_dt, "sorted")) ||
+      !is.null(attr(sumstats_dt, "index"))) {
+    sumstats_dt <- sumstats_dt[!all_removed_rows]
+  }
 
   return(list(sumstats_dt = sumstats_dt, log_files = log_files))
 }

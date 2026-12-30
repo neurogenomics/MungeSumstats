@@ -31,20 +31,29 @@
       #If SNP present, make sure it isn't a proxy for CHR:bp
       #RS ID should be all numeric or should start with rs and then be numeric
       snps <- sumstats_dt$SNP
-      snp_check <- suppressMessages(as.numeric(
-        stringr::str_sub(string = snps, start = 3, end = -1L) 
-      ))
+      snp_check <- snp_tail_is_numeric(snps)
       #this won't catch chr:bp when chr is just number i.e. 1:123456789
       #so second check needed
-      snp_check2 <- unique(c(grep(":", snps),
-                             grep("-", snps),
-                             grep("_", snps)))
+      # (rows holding ":", "-" or "_"; only their set is used below)
+      # (plain rsIDs hold none of the three, so only the others are searched)
+      not_plain <- not_plain_rs_rows(snps)
+      # ids that are not all ASCII take grep() below where it was, for its
+      # warnings on ids not valid in their encoding (plain rsIDs are ASCII,
+      # so only the other rows need the test)
+      snp_ascii <- !is.character(snps) || snp_ids_ascii(snps[not_plain])
+      has_colon <- grepl_not_plain_rs(":", snps, not_plain, fixed = TRUE)
+      snp_check2 <- which(has_colon |
+                            grepl_not_plain_rs("-", snps, not_plain,
+                                               fixed = TRUE) |
+                            grepl_not_plain_rs("_", snps, not_plain,
+                                               fixed = TRUE))
       #however if they start with rs they stay i.e. rs140052487:C:A
-      snp_check3 <- grep("^rs", snps)
+      is_rs <- snp_starts_rs(snps)
+      snp_check3 <- which(is_rs)
       #remove these from those that passed first check
       if(length(snp_check2)!=0)
         snp_check <- snp_check[-snp_check2]
-      num_rsids <- length(snps[!is.na(snp_check)])
+      num_rsids <- length(snps[snp_check])
       #if num_rsids==0 then they clearly meant SNP col to not represent 
       #RSIDs so rename to avoid errors later
       if(num_rsids==0 && length(snp_check3)==0)
@@ -62,12 +71,18 @@
             sumstats_dt[is.na(SNP)|SNP=="", SNP := paste0("NA_",.I)]
             sumstats_dt[, SNP_old_temp := SNP]
         }
-        miss_rs <- sumstats_dt[!grep("^rs", SNP), ]
+        # is_rs and has_colon still describe SNP: the NA_ ids above neither
+        # start with rs nor hold ":"; they hold until a branch below
+        # rebuilds sumstats_dt
+        snp_same <- snp_ascii
+        miss_rs <- if (snp_same) sumstats_dt[!snp_check3, ] else
+            sumstats_dt[!grep("^rs", SNP), ]
         # first case is something other than rs id and chr:bp - impute SNP
         # second case is chr:bp together - impute SNP for these
         miss_rs_chr_bp <- miss_rs[grep(":", SNP),] 
         miss_rs_chr_bp <- miss_rs_chr_bp[!grep(".*:.*:.*", SNP),]
         if (nrow(miss_rs) != nrow(sumstats_dt) && nrow(miss_rs_chr_bp) > 0) {
+            snp_same <- FALSE
             # check if impute of correct SNP ID possible
             if (sum(c("CHR", "BP") %in% col_headers) == 2 &&
                 nrow(miss_rs[!grep(":", SNP), ]) > 0) {
@@ -235,8 +250,8 @@
                                                             end.field = "BP1"
                     )
                 gr_rsids <-
-                    BSgenome::snpsByOverlaps(SNP_LOC_DATA, ranges = gr_snp)
-                rsids <- data.table::setDT(data.frame(gr_rsids))
+                    snps_by_overlaps(SNP_LOC_DATA, ranges = gr_snp)
+                rsids <- gpos_to_dt(gr_rsids)
                 data.table::setnames(rsids, "seqnames", "CHR1")
                 data.table::setnames(rsids, "pos", "BP1")
                 # in case there is CHR8 and chr8
@@ -291,6 +306,7 @@
             }    
         }
         if (nrow(miss_rs) != nrow(sumstats_dt) && nrow(miss_rs) != 0) {
+            snp_same <- FALSE
             #Prev if (nrow(miss_rs_chr_bp) == 0) {
             if (nrow(miss_rs_chr_bp) < nrow(miss_rs)) {
                 # don't filter twice if hit prev condition
@@ -407,7 +423,13 @@
         # also check for weirdly formatted SNPs like rs1234:.....
         # remove everything after : and put in separate column
         # (can extend code to infer info from this separate column later)
-        rs_plus <- sumstats_dt[intersect(grep("^rs", SNP), grep(":", SNP)), ]
+        if (snp_same) {
+            rs_colon <- which(is_rs & has_colon)
+        } else {
+            rs_colon <- intersect(grep("^rs", sumstats_dt[["SNP"]]),
+                                  grep(":", sumstats_dt[["SNP"]]))
+        }
+        rs_plus <- sumstats_dt[rs_colon, ]
         if (nrow(rs_plus) != 0) {
             msg <- paste0(
                 formatC(nrow(rs_plus), big.mark = ","),
@@ -428,10 +450,7 @@
             # update values
             sumstats_dt <-
                 data.table::rbindlist(list(
-                    sumstats_dt[!intersect(
-                        grep("^rs", SNP),
-                        grep(":", SNP)
-                    ), ],
+                    sumstats_dt[!rs_colon, ],
                     rs_plus
                 ))
         }
