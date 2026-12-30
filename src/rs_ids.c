@@ -1,5 +1,23 @@
 #include <R.h>
 #include <Rinternals.h>
+#include <Rversion.h>
+
+/* charIsASCII() was added to R's public C API in R 4.5.0; fall back to a
+ * conservative byte scan on R 4.1-4.4 so Depends: R (>= 4.1) holds cleanly. */
+static inline int mss_char_is_ascii(SEXP s)
+{
+#if defined(R_VERSION) && R_VERSION >= R_Version(4, 5, 0)
+    return charIsASCII(s);
+#else
+    if (getCharCE(s) == CE_BYTES) return 0;
+    int len = LENGTH(s);
+    const unsigned char *c = (const unsigned char *) CHAR(s);
+    for (int j = 0; j < len; j++) {
+        if (c[j] >= 0x80) return 0;
+    }
+    return 1;
+#endif
+}
 
 /* The number in each SNP id from its third character on, read in one pass
  * over the strings, for the shapes whose answer is certain without R's
@@ -53,7 +71,7 @@ SEXP C_all_ascii(SEXP x)
     R_xlen_t n = XLENGTH(x);
     for (R_xlen_t i = 0; i < n; i++) {
         SEXP s = STRING_ELT(x, i);
-        if (s != NA_STRING && !charIsASCII(s)) return ScalarLogical(FALSE);
+        if (s != NA_STRING && !mss_char_is_ascii(s)) return ScalarLogical(FALSE);
     }
     return ScalarLogical(TRUE);
 }
@@ -74,7 +92,7 @@ SEXP C_snp_starts_rs(SEXP x)
         SEXP s = STRING_ELT(x, i);
         v[i] = FALSE;
         if (s == NA_STRING) continue;
-        if (!charIsASCII(s)) {
+        if (!mss_char_is_ascii(s)) {
             UNPROTECT(1);
             return R_NilValue;
         }
