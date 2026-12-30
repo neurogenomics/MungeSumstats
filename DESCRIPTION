@@ -17,7 +17,11 @@ Authors@R:
            family = "Skene",
            role = c("aut"),
            email = "nathan.skene@gmail.com",
-           comment = c(ORCID = "0000-0002-6807-3180"))) 
+           comment = c(ORCID = "0000-0002-6807-3180")),
+    person(given = "Jay",
+           family = "Moore",
+           role = c("ctb"),
+           email = "j.alex.moore@gmail.com")) 
 Description: 
   The *MungeSumstats* package is designed to facilitate the standardisation of 
   GWAS summary statistics. It reformats inputted summary statisitics to include 
